@@ -39,7 +39,8 @@ function addDays(date: Date, n: number): Date {
 }
 
 function toIso(d: Date): string {
-  return d.toISOString().slice(0, 10);
+  // Local calendar date — toISOString() is UTC and flips to tomorrow in the evening
+  return isoDate(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
 const MONTHS = [
@@ -76,7 +77,7 @@ function computePulse(
     );
     if (!hasOverlap && unresolved.length < 2) continue;  // show pulse even without direct match if 2+ errors
 
-    const examDate = new Date(exam.due_date);
+    const examDate = new Date(`${exam.due_date}T00:00:00`);   // local midnight, not UTC
     for (let d = 7; d >= 1; d--) {
       const day = addDays(examDate, -d);
       const key = toIso(day);

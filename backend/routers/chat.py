@@ -13,6 +13,7 @@ Phase 2: Socratic Check-for-Understanding
 from __future__ import annotations
 import os
 import json
+from datetime import date
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 from models.schemas import ChatRequest
@@ -65,6 +66,43 @@ def _detect_overlap(message: str, unresolved: list[dict]) -> list[dict]:
     return matched
 
 
+def _build_schedule_context(course_id: str) -> str:
+    """
+    Dated events from the course calendar (syllabus + Smart Ingest + manual adds),
+    so the TA answers "when is my midterm?" from the same data as the countdown.
+    """
+    from routers.calendar import _syllabus_to_cal_events, _load_local, _dedup
+    events = _dedup(_syllabus_to_cal_events(course_id) + _load_local(course_id))
+    dated = sorted(
+        (e for e in events if e.get("due_date") and e["due_date"] != "TBD"),
+        key=lambda e: e["due_date"],
+    )
+    if not dated:
+        return ""
+
+    def fmt(e: dict) -> str:
+        extra = f", {e['weight']}% of grade" if e.get("weight") else ""
+        desc  = e.get("description", "")
+        desc  = f" — {desc}" if desc and desc != "Topics: " else ""
+        return f"- {e['due_date']}: {e['title']} ({e.get('type', '').lower()}{extra}){desc}"
+
+    # Past events are left out on purpose: small local models (llama3.2) will
+    # happily report a past exam as "next" even when it is labelled as past.
+    today    = date.today().isoformat()
+    upcoming = [e for e in dated if e["due_date"] >= today]
+    if not upcoming:
+        return (
+            f"\n\nToday is {today}. There are NO upcoming exams or deadlines on this "
+            "course's calendar. If asked, say so and suggest adding them via Smart Ingest; "
+            "never invent dates."
+        )
+    return (
+        f"\n\nToday is {today}. Upcoming course schedule "
+        "(authoritative — use these exact dates, never invent dates):\n"
+        + "\n".join(fmt(e) for e in upcoming[:20])
+    )
+
+
 # ── Event generator ────────────────────────────────────────────────────────
 
 async def _event_generator(request: ChatRequest):
@@ -96,7 +134,8 @@ async def _event_generator(request: ChatRequest):
     # 3. Build system prompt (works for any course_id, including user-added ones)
     system = BASE_SYSTEM_PROMPT.format(
         course_name    = get_course_name(request.course_id),
-        course_context = get_course_context(request.course_id),
+        course_context = get_course_context(request.course_id)
+                         + _build_schedule_context(request.course_id),
         rag_context    = rag_context,
         error_context  = error_context,
         pivot_block    = pivot_block,

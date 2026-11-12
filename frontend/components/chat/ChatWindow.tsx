@@ -5,15 +5,22 @@ import MessageBubble from "./MessageBubble";
 
 interface ChatWindowProps {
   messages: ChatMessage[];
+  /** Display code of the active course, e.g. "HIUS 146". */
+  courseCode?: string;
+  /** Called when a starter prompt is clicked. */
+  onPrompt?: (prompt: string) => void;
 }
 
-const STARTER_PROMPTS = [
-  "How do I find the gradient of a function?",
-  "What's the difference between a stack and a queue?",
-  "Can you help me understand the Jacobian?",
-];
+function starterPrompts(courseCode?: string): string[] {
+  const course = courseCode ?? "this course";
+  return [
+    `When is my next exam in ${course}, and what does it cover?`,
+    `What are the main topics of ${course}?`,
+    "What should I focus on this week to stay on track?",
+  ];
+}
 
-export default function ChatWindow({ messages }: ChatWindowProps) {
+export default function ChatWindow({ messages, courseCode, onPrompt }: ChatWindowProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -40,13 +47,15 @@ export default function ChatWindow({ messages }: ChatWindowProps) {
 
         {/* Starter prompts */}
         <div className="mt-8 grid grid-cols-1 gap-2 w-full max-w-sm">
-          {STARTER_PROMPTS.map((prompt) => (
-            <div
+          {starterPrompts(courseCode).map((prompt) => (
+            <button
               key={prompt}
-              className="bg-[#182B49] border border-[#C69214]/15 rounded-xl px-4 py-2.5 text-xs text-white/40 text-left italic hover:border-[#C69214]/35 hover:text-white/60 transition-all cursor-default"
+              type="button"
+              onClick={() => onPrompt?.(prompt)}
+              className="bg-[#182B49] border border-[#C69214]/15 rounded-xl px-4 py-2.5 text-xs text-white/40 text-left italic hover:border-[#C69214]/35 hover:text-white/60 transition-all cursor-pointer"
             >
               &ldquo;{prompt}&rdquo;
-            </div>
+            </button>
           ))}
         </div>
       </div>

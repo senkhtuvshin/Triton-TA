@@ -1,11 +1,11 @@
 """
-from __future__ import annotations
-# Midterm Countdown Service.
-#
-# - Reads syllabi JSON files to find the next upcoming exam.
-# - Computes days remaining and urgency level.
+Midterm Countdown Service.
+
+- Reads syllabi JSON files to find the next upcoming exam.
+- Computes days remaining and urgency level.
 - Suggests practice problems by intersecting exam topics with student's weak areas.
 """
+from __future__ import annotations
 import os
 import json
 from datetime import date
@@ -86,7 +86,7 @@ def get_next_exam(course_id: str) -> dict | None:
             exam_date = date.fromisoformat(e["date"])
         except (ValueError, KeyError):
             continue
-        if exam_date > today:
+        if exam_date >= today:   # exam-day still counts (0 days left)
             upcoming.append(e)
 
     if not upcoming:

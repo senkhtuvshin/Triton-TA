@@ -7,7 +7,6 @@ from __future__ import annotations
 import os
 import json
 from collections import Counter
-from typing import Literal
 from fastapi import APIRouter
 
 router = APIRouter()
@@ -31,7 +30,7 @@ def _local_trending(course_id: str, limit: int = 5) -> list[dict]:
 
 
 @router.get("/trending-topics/{course_id}")
-async def trending_topics(course_id: Literal["math20c", "cse12"]):
+async def trending_topics(course_id: str):
     """
     Return the top struggling topics for this course across all users.
     Uses Supabase when configured, local JSON otherwise.

@@ -25,7 +25,7 @@ from services.rag_service import add_chunks
 def main():
     if len(sys.argv) < 3:
         print("Usage: python scripts/ingest_pdf.py <path_to_pdf> <course_id>")
-        print("  course_id: math20c | cse12")
+        print("  course_id: any registered course slug, e.g. math20c, cse12, hius_146")
         sys.exit(1)
 
     pdf_path = sys.argv[1]
@@ -33,10 +33,6 @@ def main():
 
     if not os.path.isfile(pdf_path):
         print(f"Error: File not found: {pdf_path}")
-        sys.exit(1)
-
-    if course_id not in ("math20c", "cse12"):
-        print("Error: course_id must be 'math20c' or 'cse12'")
         sys.exit(1)
 
     print(f"Parsing {pdf_path}...")

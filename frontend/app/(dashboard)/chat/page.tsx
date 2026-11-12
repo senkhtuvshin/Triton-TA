@@ -9,7 +9,7 @@ import ChatWindow from "@/components/chat/ChatWindow";
 import ChatInput from "@/components/chat/ChatInput";
 
 export default function ChatPage() {
-  const { courseId } = useCourse();
+  const { courseId, currentCourse } = useCourse();
   const searchParams = useSearchParams();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streaming, setStreaming] = useState(false);
@@ -117,11 +117,11 @@ export default function ChatPage() {
 
   return (
     <>
-      <ChatWindow messages={messages} />
+      <ChatWindow messages={messages} courseCode={currentCourse?.code} onPrompt={sendMessage} />
       <ChatInput
         onSend={sendMessage}
         disabled={streaming}
-        placeholder={`Ask your UCSD TA about ${courseId === "math20c" ? "MATH 20C" : "CSE 12"}...`}
+        placeholder={`Ask your UCSD TA about ${currentCourse?.code ?? courseId.replace(/_/g, " ").toUpperCase()}...`}
       />
     </>
   );

@@ -30,5 +30,21 @@
     "document_type": "syllabus",
     "chunks_indexed": 50,
     "uploaded_at": "2026-03-27T01:16:20.461229+00:00"
+  },
+  {
+    "document_id": "doc_18f3741c_math20c",
+    "file_name": "HIUS 146 (fall 2026).pdf",
+    "course_id": "math20c",
+    "document_type": "syllabus",
+    "chunks_indexed": 28,
+    "uploaded_at": "2026-11-12T01:40:30.428484+00:00"
+  },
+  {
+    "document_id": "doc_9ef6188e_hius_146",
+    "file_name": "HIUS 146 (fall 2026).pdf",
+    "course_id": "hius_146",
+    "document_type": "syllabus",
+    "chunks_indexed": 28,
+    "uploaded_at": "2026-11-12T01:41:52.397000+00:00"
   }
 ]

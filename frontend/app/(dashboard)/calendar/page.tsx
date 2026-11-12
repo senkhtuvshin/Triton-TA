@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { CalendarDays, Plus, Loader2, RefreshCw } from "lucide-react";
 import { useCourse } from "@/lib/CourseContext";
 import {
@@ -126,6 +126,13 @@ function AddEventModal({
 
 // ── Page ─────────────────────────────────────────────────────────────────
 
+/** UCSD quarter for a date, e.g. "Fall 2026". */
+function termLabel(d: Date): string {
+  const m = d.getMonth();   // 0 = Jan
+  const term = m <= 2 ? "Winter" : m <= 5 ? "Spring" : m <= 8 ? "Summer" : "Fall";
+  return `${term} ${d.getFullYear()}`;
+}
+
 export default function CalendarPage() {
   const { courseId, courses } = useCourse();
 
@@ -137,7 +144,10 @@ export default function CalendarPage() {
 
   // ── Load events for ALL courses ───────────────────────────────────────
 
+  const loadSeq = useRef(0);
+
   const loadAll = useCallback(async () => {
+    const seq = ++loadSeq.current;   // only the latest load may set state
     setLoading(true);
     const allEvents: CalendarEvent[] = [];
     const topicMap: Record<string, string[]> = {};
@@ -160,6 +170,7 @@ export default function CalendarPage() {
       })
     );
 
+    if (seq !== loadSeq.current) return;
     setEvents(allEvents);
     setUnresolvedTopics(topicMap);
     setLoading(false);
@@ -214,9 +225,10 @@ export default function CalendarPage() {
   const upcomingCount = events.filter((e) => {
     if (!activeCourses.has(e.course_id)) return false;
     if (!e.due_date || e.due_date === "TBD") return false;
-    const d = new Date(e.due_date);
+    const d = new Date(`${e.due_date}T00:00:00`);   // local midnight, not UTC
     const now = new Date();
-    const diff = (d.getTime() - now.getTime()) / 86400000;
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const diff = Math.round((d.getTime() - today.getTime()) / 86400000);
     return diff >= 0 && diff <= 14;
   }).length;
 
@@ -227,7 +239,7 @@ export default function CalendarPage() {
         <div className="flex items-center gap-2">
           <CalendarDays size={18} className="text-[#C69214]" />
           <h1 className="text-white font-bold text-base">Triton Calendar</h1>
-          <span className="text-white/30 text-xs">Spring 2026</span>
+          <span className="text-white/30 text-xs">{termLabel(new Date())}</span>
         </div>
 
         {/* Stats */}

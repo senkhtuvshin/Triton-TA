@@ -12,7 +12,7 @@ class ConversationMessage(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=4000)
-    course_id: Literal["math20c", "cse12"]
+    course_id: str = Field(..., min_length=1, max_length=60, pattern=r"^[a-z0-9_]+$")
     conversation_history: list[ConversationMessage] = Field(default_factory=list, max_length=20)
 
 
@@ -52,7 +52,7 @@ class PracticeProblem(BaseModel):
 
 class SyllabusEvent(BaseModel):
     id: str
-    type: Literal["midterm", "final", "homework_due", "lecture"]
+    type: Literal["midterm", "final", "homework_due", "quiz", "lecture"]
     title: str
     date: str
     topics_covered: list[str] = []

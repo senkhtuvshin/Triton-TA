@@ -1,0 +1,149 @@
+{
+  "course_id": "hius_146",
+  "events": [
+    {
+      "id": "cal_bbe2e624",
+      "course_id": "hius_146",
+      "title": "Unit 1 Comment",
+      "type": "ASSIGNMENT",
+      "due_date": "2026-10-04",
+      "weight": 0,
+      "description": "",
+      "completed": false,
+      "source": "syllabus",
+      "created_at": "2026-11-12T02:55:43.482400+00:00"
+    },
+    {
+      "id": "cal_def8d273",
+      "course_id": "hius_146",
+      "title": "Unit 1 Reflection",
+      "type": "ASSIGNMENT",
+      "due_date": "2026-10-02",
+      "weight": 0,
+      "description": "Reflection on Unit 1",
+      "completed": false,
+      "source": "syllabus",
+      "created_at": "2026-11-12T02:55:43.482400+00:00"
+    },
+    {
+      "id": "cal_b9ef93d8",
+      "course_id": "hius_146",
+      "title": "Unit 2 Comment",
+      "type": "ASSIGNMENT",
+      "due_date": "2026-10-18",
+      "weight": 0,
+      "description": "",
+      "completed": false,
+      "source": "syllabus",
+      "created_at": "2026-11-12T02:55:43.482400+00:00"
+    },
+    {
+      "id": "cal_fd755670",
+      "course_id": "hius_146",
+      "title": "Unit 2 Reflection",
+      "type": "ASSIGNMENT",
+      "due_date": "2026-10-16",
+      "weight": 0,
+      "description": "Reflection on Unit 2",
+      "completed": false,
+      "source": "syllabus",
+      "created_at": "2026-11-12T02:55:43.482400+00:00"
+    },
+    {
+      "id": "cal_584fa8f3",
+      "course_id": "hius_146",
+      "title": "In-Class Midterm Exam",
+      "type": "EXAM",
+      "due_date": "2026-11-03",
+      "weight": 40,
+      "description": "Midterm exam",
+      "completed": false,
+      "source": "syllabus",
+      "created_at": "2026-11-12T02:55:43.482400+00:00"
+    },
+    {
+      "id": "cal_6f818a58",
+      "course_id": "hius_146",
+      "title": "Unit 3 Comment",
+      "type": "ASSIGNMENT",
+      "due_date": "2026-11-01",
+      "weight": 0,
+      "description": "",
+      "completed": false,
+      "source": "syllabus",
+      "created_at": "2026-11-12T02:55:43.482400+00:00"
+    },
+    {
+      "id": "cal_d4f9079d",
+      "course_id": "hius_146",
+      "title": "Unit 3 Reflection",
+      "type": "ASSIGNMENT",
+      "due_date": "2026-10-30",
+      "weight": 0,
+      "description": "Reflection on Unit 3",
+      "completed": false,
+      "source": "syllabus",
+      "created_at": "2026-11-12T02:55:43.482400+00:00"
+    },
+    {
+      "id": "cal_bcdaa8d8",
+      "course_id": "hius_146",
+      "title": "Take-Home Final Exam",
+      "type": "EXAM",
+      "due_date": "2026-12-11",
+      "weight": 40,
+      "description": "Final exam",
+      "completed": false,
+      "source": "syllabus",
+      "created_at": "2026-11-12T02:55:43.482400+00:00"
+    },
+    {
+      "id": "cal_eb47636c",
+      "course_id": "hius_146",
+      "title": "Unit 4 Comment",
+      "type": "ASSIGNMENT",
+      "due_date": "2026-11-22",
+      "weight": 0,
+      "description": "",
+      "completed": false,
+      "source": "syllabus",
+      "created_at": "2026-11-12T02:55:43.482400+00:00"
+    },
+    {
+      "id": "cal_bebff448",
+      "course_id": "hius_146",
+      "title": "Unit 4 Reflection",
+      "type": "ASSIGNMENT",
+      "due_date": "2026-11-20",
+      "weight": 0,
+      "description": "Reflection on Unit 4",
+      "completed": false,
+      "source": "syllabus",
+      "created_at": "2026-11-12T02:55:43.482400+00:00"
+    },
+    {
+      "id": "cal_34db1083",
+      "course_id": "hius_146",
+      "title": "Unit 5 Comment",
+      "type": "ASSIGNMENT",
+      "due_date": "2026-12-06",
+      "weight": 0,
+      "description": "",
+      "completed": false,
+      "source": "syllabus",
+      "created_at": "2026-11-12T02:55:43.482400+00:00"
+    },
+    {
+      "id": "cal_63f48499",
+      "course_id": "hius_146",
+      "title": "Unit 5 Reflection",
+      "type": "ASSIGNMENT",
+      "due_date": "2026-12-04",
+      "weight": 0,
+      "description": "Reflection on Unit 5",
+      "completed": false,
+      "source": "syllabus",
+      "created_at": "2026-11-12T02:55:43.482400+00:00"
+    }
+  ]
+}

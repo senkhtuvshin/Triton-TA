@@ -49,6 +49,12 @@ export function removeCourse(current: Course[], id: string): Course[] {
   return updated;
 }
 
+/** Replace the stored list wholesale (used when merging with the backend registry). */
+export function saveCourses(courses: Course[]): Course[] {
+  _persist(courses);
+  return courses;
+}
+
 /** Compute the slug that addCourse would generate for a given code. */
 export function codeToId(code: string): string {
   return code

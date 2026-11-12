@@ -63,13 +63,16 @@ def retrieve_context(course_id: str, query: str, top_k: int = 4) -> list[dict]:
     )
 
     filtered = []
-    for doc, meta, dist in zip(
+    for i, (doc, meta, dist) in enumerate(zip(
         results["documents"][0],
         results["metadatas"][0],
         results["distances"][0],
-    ):
-        # cosine distance < 0.6 means reasonably relevant
-        if dist < 0.6:
+    )):
+        # all-MiniLM question→passage matches typically land at 0.55–0.75 cosine
+        # distance, so 0.8 keeps relevant chunks. The best hit is always kept:
+        # the collection is already scoped to this course, and grounding the TA
+        # in *something* from the syllabus beats letting it invent details.
+        if dist < 0.8 or i == 0:
             filtered.append({
                 "text": doc,
                 "source": meta.get("source_file", "unknown"),
@@ -87,3 +90,19 @@ def list_documents(course_id: str) -> list[str]:
     results = collection.get(include=["metadatas"])
     files = {m.get("source_file", "") for m in results["metadatas"]}
     return sorted(f for f in files if f)
+
+
+def get_course_text(course_id: str) -> str:
+    """
+    Reassemble the indexed text for a course, document by document in chunk order.
+    Chunks overlap by ~150 chars; the repeated text is harmless for extraction.
+    """
+    collection = _get_collection(course_id)
+    if collection.count() == 0:
+        return ""
+    results = collection.get(include=["documents", "metadatas"])
+    ordered = sorted(
+        zip(results["metadatas"], results["documents"]),
+        key=lambda x: (x[0].get("source_file", ""), x[0].get("chunk_index", 0)),
+    )
+    return "\n".join(doc for _, doc in ordered)

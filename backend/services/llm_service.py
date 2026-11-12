@@ -35,7 +35,8 @@ def _call(prompt: str) -> str:
         messages=[{"role": "user", "content": prompt}],
         stream=False,
     )
-    return response.message.content.strip()
+    # Subscript access works on both ollama<0.4 (plain dict) and >=0.4 (ChatResponse)
+    return response["message"]["content"].strip()
 
 
 def _extract_label(text: str, label: str) -> str:
@@ -412,7 +413,137 @@ def _expand_inline_dates(text: str) -> str:
     return text
 
 
+# Like _DATE_TOKEN_RE, but also captures the weekday (allowing "Tuesday, Nov 24")
+# and ISO dates, so extracted events can be checked against the source text.
+_SOURCE_DATE_RE = re.compile(
+    r"(?:(?P<dow>Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*\.?,?\s+)?"
+    r"(?P<date>"
+    r"\d{4}-\d{2}-\d{2}"
+    r"|\d{1,2}/\d{1,2}(?:/\d{2,4})?"
+    r"|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?!\d)(?:st|nd|rd|th)?(?:,?\s*\d{4})?"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _source_dates(text: str) -> dict[str, str | None]:
+    """
+    Map every ISO date literally present in the source text → the weekday the
+    text states next to it ("mon".."sun"), or None if no weekday is given.
+    """
+    found: dict[str, str | None] = {}
+    for m in _SOURCE_DATE_RE.finditer(text):
+        raw = re.sub(r"(?<=\d)(st|nd|rd|th)\b", "", m.group("date"), flags=re.IGNORECASE)
+        raw = raw.replace(".", "")
+        iso = _normalise_date(raw)
+        if iso == "TBD":
+            continue
+        dow = m.group("dow").lower()[:3] if m.group("dow") else None
+        if dow or iso not in found:
+            found[iso] = dow
+    return found
+
+
+# Characters of source text per LLM call. Ollama runs llama3.2 with a 4096-token
+# context; ~3500 chars of text plus the prompt and output fits comfortably.
+# Anything longer is silently truncated by Ollama, losing later dates (finals!).
+_WINDOW_CHARS  = 3500
+_WINDOW_CARRY  = 300
+
+_SPLIT_DAY_RE = re.compile(
+    r"\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?,?\s+)(\d) (\d)\b"
+)
+
+
+def _repair_pdf_dates(text: str) -> str:
+    """PDF extraction sometimes splits day numbers: "November 2 0" → "November 20"."""
+    def join(m: re.Match) -> str:
+        day = int(m.group(2) + m.group(3))
+        return f"{m.group(1)}{day}" if 10 <= day <= 31 else m.group(0)
+    return _SPLIT_DAY_RE.sub(join, text)
+
+
+def _split_windows(text: str) -> list[str]:
+    """Split text into ~_WINDOW_CHARS pieces on line/sentence boundaries, with a small overlap."""
+    pieces: list[str] = []
+    for line in text.splitlines():
+        if len(line) <= _WINDOW_CHARS:
+            pieces.append(line)
+        else:   # one huge paragraph (common in pasted Canvas text / PDFs)
+            pieces.extend(re.split(r"(?<=[.;!?])\s+", line))
+    windows, cur = [], ""
+    for piece in pieces:
+        if cur and len(cur) + len(piece) + 1 > _WINDOW_CHARS:
+            windows.append(cur)
+            cur = cur[-_WINDOW_CARRY:]   # overlap so an event split across windows survives
+        cur = f"{cur}\n{piece}" if cur else piece
+    if cur.strip():
+        windows.append(cur)
+    return windows
+
+
+def _date_focused_text(text: str) -> str:
+    """
+    For long documents keep only lines near a date (±1 line of context), minus
+    repeated lines from chunk overlap. A 20-page syllabus is mostly policy text
+    with no dates — sending it just slows the LLM down and invites made-up dates.
+    """
+    lines = text.splitlines()
+    keep: set[int] = set()
+    for i, line in enumerate(lines):
+        if _SOURCE_DATE_RE.search(line):
+            keep.update((i - 1, i, i + 1))
+    out, seen = [], set()
+    for i in sorted(k for k in keep if 0 <= k < len(lines)):
+        norm = re.sub(r"\s+", " ", lines[i]).strip()
+        if len(norm) > 15 and norm in seen:
+            continue
+        seen.add(norm)
+        out.append(lines[i])
+    return "\n".join(out)
+
+
+def _event_key(ev: dict) -> tuple:
+    """Dedup key tolerant of PDF spacing ("Take -home" vs "Take-Home") and trailing notes."""
+    title = re.sub(r"\s*\([^)]*\)\s*$", "", ev["title"]).lower()
+    return (re.sub(r"[^a-z0-9]", "", title), ev["due_date"])
+
+
+def _date_contexts(text: str) -> dict[str, str]:
+    """Map each ISO date in the text → the lines around its mentions (±1 line)."""
+    lines = text.splitlines()
+    ctx: dict[str, str] = {}
+    for i, line in enumerate(lines):
+        for m in _SOURCE_DATE_RE.finditer(line):
+            raw = re.sub(r"(?<=\d)(st|nd|rd|th)\b", "", m.group("date"), flags=re.IGNORECASE).replace(".", "")
+            iso = _normalise_date(raw)
+            if iso != "TBD":
+                ctx[iso] = ctx.get(iso, "") + " " + " ".join(lines[max(0, i - 1): i + 2])
+    return ctx
+
+
 def extract_calendar_events(text: str, course_id: str) -> list[dict]:
+    """
+    Extract events from text of any length: long documents are reduced to their
+    date-bearing lines, then run through the LLM in windows that fit its context.
+    """
+    text = _repair_pdf_dates(text)
+    if len(text) > _WINDOW_CHARS:
+        focused = _date_focused_text(text)
+        print(f"[Triton Ingest] Long document: {len(text)} chars → {len(focused)} date-bearing chars")
+        text = focused or text
+    windows = _split_windows(text) if len(text) > _WINDOW_CHARS else [text]
+
+    merged: dict[tuple, dict] = {}
+    for w in windows:
+        for ev in _extract_calendar_window(w, course_id):
+            key = _event_key(ev)
+            if key not in merged or (ev.get("weight") and not merged[key].get("weight")):
+                merged[key] = ev
+    return list(merged.values())
+
+
+def _extract_calendar_window(text: str, course_id: str) -> list[dict]:
     """
     Universal Ingestor — extract structured academic events from ANY text.
 
@@ -480,14 +611,16 @@ RULES (follow every one strictly):
      (April 24 2026 IS a Friday — output 2026-04-24 | Fri).
    - Use "NONE" if no weekday name appears in the source text.
 7. NEVER omit a Midterm, Final, or Exam line. If date is truly unknown, emit it with TBD.
+8. ONLY output events that are explicitly written in the document above. Never invent
+   extra assignments, quizzes or office hours, and never copy the examples below.
 
 Output EXACTLY this format, one line per event — no other text:
 CALEVENT: <title> | <EXAM|ASSIGNMENT|QUIZ|LECTURE|OFFICE_HOURS> | <YYYY-MM-DD or TBD> | <weight int> | <description> | <Mon|Tue|Wed|Thu|Fri|Sat|Sun|NONE>
 
-Examples:
-CALEVENT: Midterm 1 | EXAM | 2026-04-24 | 25 | In-class exam covering chapters 1-4 | Fri
-CALEVENT: Homework 3 | ASSIGNMENT | 2026-04-07 | 5 | Chain rule problems | Tue
-CALEVENT: Final Exam | EXAM | TBD | 40 | Comprehensive final — date unconfirmed | NONE"""
+Format examples (illustrative only — NOT part of this course):
+CALEVENT: <Exam name> | EXAM | <YYYY-MM-DD> | <weight> | <what it covers> | <weekday or NONE>
+CALEVENT: <Assignment name> | ASSIGNMENT | <YYYY-MM-DD> | <weight> | <short description> | <weekday or NONE>
+CALEVENT: <Exam with no date> | EXAM | TBD | <weight> | <short description> | NONE"""
 
     # ── Fix 5: Log raw LLM response ─────────────────────────────────────────
     raw = _call(prompt)
@@ -500,7 +633,18 @@ CALEVENT: Final Exam | EXAM | TBD | 40 | Comprehensive final — date unconfirme
     events: list[dict] = []
     valid_types = {"EXAM", "ASSIGNMENT", "QUIZ", "LECTURE", "OFFICE_HOURS"}
 
-    calevent_lines  = [ln for ln in raw.splitlines() if ln.strip().upper().startswith("CALEVENT:")]
+    # Dates actually written in the source. Small models invent plausible events
+    # and weekdays, so dated events must match a date the text really contains.
+    src_dates = _source_dates(text)
+    date_ctx  = _date_contexts(text)
+    print(f"[Triton Ingest] Dates found in source text: {sorted(src_dates)}")
+
+    # Tolerate prefixes the model sometimes adds ("1. CALEVENT:", "- **CALEVENT:**", ">> CALEVENT:")
+    calevent_lines = []
+    for ln in raw.splitlines():
+        m = re.search(r"CALEVENT:", ln, re.IGNORECASE)
+        if m and not re.search(r"[A-Za-z]", ln[:m.start()]):
+            calevent_lines.append("CALEVENT:" + ln[m.end():].replace("**", ""))
     print(f"[Triton Ingest] Found {len(calevent_lines)} CALEVENT lines out of {len(raw.splitlines())} total lines")
 
     for line in calevent_lines:
@@ -528,6 +672,22 @@ CALEVENT: Final Exam | EXAM | TBD | 40 | Comprehensive final — date unconfirme
         if due_date != raw_date:
             print(f"[Triton Ingest]   Date normalised: '{raw_date}' → '{due_date}' for '{title}'")
 
+        # ── Rescue: model said TBD but the date is in its description, or on
+        #    the source line where this title appears ────────────────────────
+        if due_date == "TBD":
+            rescued = next(iter(_source_dates(description)), None)
+            if not rescued:
+                key = re.sub(r"[^a-z0-9]", "", title.lower())
+                lines = text.splitlines()
+                for i, line in enumerate(lines):
+                    if key and key in re.sub(r"[^a-z0-9]", "", line.lower()):
+                        rescued = next(iter(_source_dates(" ".join(lines[i:i + 2]))), None)
+                        if rescued:
+                            break
+            if rescued and rescued in src_dates:
+                print(f"[Triton Ingest]   Date rescued: TBD → {rescued} for '{title}'")
+                due_date = rescued
+
         # ── Normalise event type ────────────────────────────────────────
         if raw_type not in valid_types:
             t = raw_type.lower()
@@ -546,7 +706,66 @@ CALEVENT: Final Exam | EXAM | TBD | 40 | Comprehensive final — date unconfirme
         if raw_type == "ASSIGNMENT" and any(k in title.lower() for k in ("midterm", "final", "exam", "test")):
             raw_type = "EXAM"
 
-        # ── DOW verification ────────────────────────────────────────────
+        # Announcements ("Study Guide Distributed") aren't deadlines or exams, and
+        # must not hijack the countdown
+        if re.search(r"(?i)distribut|study guide|released|posted|available", title):
+            print(f"[Triton Ingest]   SKIP (announcement): '{title}'")
+            continue
+
+        # The model sometimes uses the date itself as the title — fall back to the description
+        if _normalise_date(re.sub(r"(?i)^(mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s*", "", title)) != "TBD":
+            if description and _normalise_date(description) == "TBD":
+                title = description[:60]
+            elif raw_type == "EXAM":
+                title = "Exam"
+            else:
+                print(f"[Triton Ingest]   SKIP (title is just a date): '{title}'")
+                continue
+        title = re.sub(r"(?i)\s+due$", "", title)   # "Unit 1 Reflection due" → "Unit 1 Reflection"
+
+        # Course materials listed in a schedule ("Read: …", "Listen: …") aren't deadlines
+        if re.match(r"(?i)\W*(read|listen|watch|documents?|film|podcast)\b", title) or title.startswith(("\"", "“")):
+            print(f"[Triton Ingest]   SKIP (course material): '{title}'")
+            continue
+
+        # The calendar is for deadlines and exams; per-day lecture topics and office
+        # hours from a syllabus schedule would bury them
+        if raw_type in ("LECTURE", "OFFICE_HOURS"):
+            print(f"[Triton Ingest]   SKIP ({raw_type.lower()}): '{title}'")
+            continue
+
+        title = re.sub(r"\s+-(?=\w)", "-", title.strip(" *"))   # "Take -home" → "Take-home"
+
+        # Keep a grade weight only if that percentage is written near the date
+        if weight and due_date != "TBD" and not re.search(rf"\b{weight}\s*%", date_ctx.get(due_date, "")):
+            weight = 0
+
+        # An exam/quiz must be mentioned where its date is — otherwise the model
+        # pinned an exam title onto an unrelated date (e.g. a reflection due date)
+        if raw_type in ("EXAM", "QUIZ") and due_date != "TBD":
+            near = date_ctx.get(due_date, "").lower()
+            if not re.search(r"midterm|final|exam|quiz|test", near):
+                print(f"[Triton Ingest]   DROP (no exam mentioned near {due_date}): '{title}'")
+                continue
+
+        # ── Grounding: drop events whose date never appears in the source ─
+        if due_date != "TBD" and due_date not in src_dates:
+            print(f"[Triton Ingest]   DROP (date {due_date} not in source text — likely invented): '{title}'")
+            continue
+        # Undated events can't be date-checked. Only exams are worth keeping (as
+        # drafts for the user to date); an undated assignment is just clutter.
+        if due_date == "TBD" and not any(k in title.lower() for k in _EXAM_KEYWORDS):
+            print(f"[Triton Ingest]   DROP (undated, not an exam): '{title}'")
+            continue
+        if due_date == "TBD":
+            words = [w for w in re.findall(r"[a-z0-9]+", title.lower()) if w not in ("on", "the", "a", "of")]
+            if not words or not all(re.search(rf"\b{w}\b", text.lower()) for w in words):
+                print(f"[Triton Ingest]   DROP (undated, title not in source text): '{title}'")
+                continue
+
+        # ── DOW verification — only against a weekday the *source* states ─
+        # (the LLM's own DOW field is often a guess and would shift correct dates)
+        dow_hint = src_dates.get(due_date) or "none"
         if due_date != "TBD" and dow_hint != "none":
             target = _DOW_MAP.get(dow_hint)
             if target is not None:
@@ -614,12 +833,14 @@ def fuzzy_exam_scan(text: str, course_id: str) -> list[dict]:
     text = _expand_inline_dates(text)   # same expansion as the LLM path
     print(f"\n[Triton Fuzzy] Starting fallback scan for course={course_id}")
 
-    for line in text.splitlines():
+    # Pasted Canvas/syllabus text is often one long paragraph — scan per sentence
+    for line in re.split(r"\n|(?<=[.;])\s+(?=[A-Z])", text):
         s = line.strip()
         if not s:
             continue
         low = s.lower()
-        if not any(kw in low for kw in _EXAM_KEYWORDS):
+        # Whole words only — a substring test treats "Example" as an exam
+        if not re.search(r"\b(?:midterms?|finals?|exams?|tests?|quiz(?:zes)?)\b", low):
             continue
 
         # Build a short title from the start of the line
@@ -628,23 +849,16 @@ def fuzzy_exam_scan(text: str, course_id: str) -> list[dict]:
             continue
         seen_titles.add(title)
 
-        # Try to extract a date
-        dm = _FUZZY_DATE_RE.search(s)
-        due_date = _normalise_date(dm.group(0)) if dm else "TBD"
-
-        # DOW correction if the line also mentions a weekday
-        dow_match = re.search(
-            r"\b(mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?"
-            r"|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b",
-            low,
-        )
-        if dow_match and due_date != "TBD":
-            target = _DOW_MAP.get(dow_match.group(1)[:3])
-            if target is not None:
-                corrected = _correct_date_to_dow(due_date, target)
-                if corrected != due_date:
-                    print(f"[Triton Fuzzy]   DOW fix: {due_date} → {corrected} ({dow_match.group(1)})")
-                    due_date = corrected
+        # Take the first date in the line; only a weekday written directly in
+        # front of *that* date may correct it (another date's weekday must not)
+        line_dates = _source_dates(s)
+        due_date   = next(iter(line_dates), "TBD")
+        dow        = line_dates.get(due_date)
+        if dow and due_date != "TBD":
+            corrected = _correct_date_to_dow(due_date, _DOW_MAP[dow])
+            if corrected != due_date:
+                print(f"[Triton Fuzzy]   DOW fix: {due_date} → {corrected} ({dow})")
+                due_date = corrected
 
         # Determine event type from keywords in the line
         ev_type = "EXAM"
@@ -700,13 +914,14 @@ Only output EVENT and SPARK lines — no other text."""
 
     raw = _call(prompt)
 
-    # Parse EVENT lines
+    # Parse EVENT lines (tolerating "1. " / "- " / ">> " prefixes the model adds)
+    src_dates = _source_dates(pdf_text)
     events = []
     for line in raw.splitlines():
-        line = line.strip()
-        if not line.upper().startswith("EVENT:"):
+        m = re.search(r"\bEVENT:", line, re.IGNORECASE)
+        if not m or re.search(r"[A-Za-z]", line[:m.start()]):
             continue
-        parts = line[6:].split("|")
+        parts = line[m.end():].replace("**", "").split("|")
         if len(parts) < 3:
             continue
         title  = parts[0].strip()
@@ -717,6 +932,10 @@ Only output EVENT and SPARK lines — no other text."""
         # Validate date format
         if not re.match(r"\d{4}-\d{2}-\d{2}", date):
             date = "TBD"
+        # Drop events whose date isn't actually in the PDF (invented by the model)
+        if date != "TBD" and src_dates and date not in src_dates:
+            print(f"[Triton Syllabus] DROP (date {date} not in PDF text): '{title}'")
+            continue
 
         # Normalise event type
         if etype not in ("midterm", "final", "homework_due", "quiz", "lecture"):

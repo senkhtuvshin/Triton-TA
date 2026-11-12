@@ -58,11 +58,19 @@ Only move to their new question after they engage, or if they explicitly ask to 
 # ── Dynamic lookup helpers (work for any course_id) ──────────────────────────
 
 def get_course_name(course_id: str) -> str:
-    """Human-readable name for any course. Falls back to a prettified slug."""
-    return COURSE_NAMES.get(
-        course_id,
-        course_id.replace("_", " ").upper(),
-    )
+    """
+    Human-readable name for any course. Checks the built-ins, then the
+    user-managed registry (data/courses.json), then falls back to a prettified slug.
+    """
+    if course_id in COURSE_NAMES:
+        return COURSE_NAMES[course_id]
+    from routers.courses import _load_registry
+    for c in _load_registry():
+        if c.get("id") == course_id:
+            code = c.get("code") or course_id.replace("_", " ").upper()
+            name = (c.get("name") or "").strip()
+            return f"{code} — {name}" if name and name.upper() != code.upper() else code
+    return course_id.replace("_", " ").upper()
 
 
 def get_course_context(course_id: str) -> str:

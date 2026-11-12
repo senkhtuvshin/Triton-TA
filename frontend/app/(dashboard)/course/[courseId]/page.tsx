@@ -299,6 +299,14 @@ function IngestPanel({
 
 // ── Upcoming events strip ──────────────────────────────────────────────────
 
+/** Whole calendar days from today (local time) to a YYYY-MM-DD date. */
+function daysFromToday(isoDate: string): number {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((new Date(y, m - 1, d).getTime() - today.getTime()) / 86400000);
+}
+
 function UpcomingEvents({
   events,
   courseId,
@@ -311,7 +319,7 @@ function UpcomingEvents({
   const [showAdd, setShowAdd] = useState(false);
 
   const upcoming = events
-    .filter((e) => e.due_date && e.due_date !== "TBD" && !e.completed)
+    .filter((e) => e.due_date && e.due_date !== "TBD" && !e.completed && daysFromToday(e.due_date) >= 0)
     .sort((a, b) => a.due_date.localeCompare(b.due_date))
     .slice(0, 5);
 
@@ -348,7 +356,7 @@ function UpcomingEvents({
       <div className="space-y-1.5">
         {upcoming.map((ev) => {
           const color     = EVENT_COLORS[ev.type] ?? "#888";
-          const daysUntil = Math.ceil((new Date(ev.due_date).getTime() - Date.now()) / 86400000);
+          const daysUntil = daysFromToday(ev.due_date);
           return (
             <div
               key={ev.id}
@@ -468,7 +476,8 @@ export default function CoursePage() {
 
   const upcomingCount = events.filter((e) => {
     if (!e.due_date || e.due_date === "TBD" || e.completed) return false;
-    return (new Date(e.due_date).getTime() - Date.now()) / 86400000 <= 14;
+    const days = daysFromToday(e.due_date);
+    return days >= 0 && days <= 14;
   }).length;
 
   return (

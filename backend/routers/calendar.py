@@ -14,6 +14,7 @@ import uuid
 import httpx
 from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from services.llm_service import extract_calendar_events, fuzzy_exam_scan
 from services.countdown_service import load_syllabus
@@ -170,6 +171,76 @@ async def get_events(course_id: str, request: Request):
     return {"course_id": course_id, "events": events, "total": len(events)}
 
 
+def ingest_events_from_text(text: str, course_id: str, source: str, user_id: str = "local") -> dict:
+    """
+    Extract events from text (pasted syllabus, Canvas page, or a syllabus PDF's text)
+    and save the confirmed ones to the course calendar. Drafts are returned for review.
+    """
+    raw_events = extract_calendar_events(text, course_id)
+
+    # ── Multi-Pass: if LLM returned nothing, run regex fuzzy scan ───────────
+    if not raw_events:
+        print(
+            "[Triton Ingest] LLM returned 0 events — "
+            "running fuzzy regex fallback pass"
+        )
+        raw_events = fuzzy_exam_scan(text, course_id)
+
+    now = datetime.now(timezone.utc).isoformat()
+    saved: list[dict] = []
+
+    confirmed: list[dict] = []
+    drafts:    list[dict] = []
+
+    for ev in raw_events:
+        if not ev.get("title"):
+            continue
+        record = {
+            "id":          f"cal_{uuid.uuid4().hex[:8]}",
+            "course_id":   course_id,
+            "title":       ev["title"],
+            "type":        ev["type"],
+            "due_date":    ev["due_date"],
+            "weight":      ev.get("weight", 0),
+            "description": ev.get("description", ""),
+            "completed":   False,
+            # Draft events have source="draft" so the frontend can identify them
+            "source":      "draft" if ev.get("is_draft") else source,
+            "created_at":  now,
+        }
+        if ev.get("is_draft"):
+            drafts.append(record)
+        else:
+            confirmed.append(record)
+
+    confirmed = _dedup(confirmed)   # the LLM sometimes emits the same line twice
+
+    # Drop TBD drafts that just repeat an event the LLM also found with a real date
+    confirmed_titles = {c["title"].strip().lower() for c in confirmed}
+    drafts = [d for d in drafts if d["title"].strip().lower() not in confirmed_titles]
+
+    # Persist only confirmed events; deduplicate against what's already stored
+    from services.supabase_service import add_assignments, is_configured
+    if is_configured() and user_id != "local":
+        if confirmed:
+            add_assignments(user_id, confirmed)
+    else:
+        existing  = _load_local(course_id)
+        merged    = _dedup(existing + confirmed)   # existing wins on title+date collision
+        # Only count truly new records
+        new_count = len(merged) - len(existing)
+        _save_local(course_id, merged)
+        print(f"[Triton Ingest] Saved {new_count} new event(s) "
+              f"({len(confirmed) - new_count} duplicate(s) skipped)")
+
+    return {
+        "status":           "success",
+        "events_extracted": len(confirmed),
+        "events":           confirmed,
+        "draft_events":     drafts,      # Fix 3: returned for user review
+    }
+
+
 @router.post("/calendar/ingest")
 async def ingest_text(body: IngestRequest, request: Request):
     """
@@ -186,63 +257,21 @@ async def ingest_text(body: IngestRequest, request: Request):
     if not text.strip():
         raise HTTPException(status_code=400, detail="No text to process.")
 
-    raw_events = extract_calendar_events(text, body.course_id)
+    # Blocking LLM work runs in a thread so other requests aren't frozen meanwhile
+    return await run_in_threadpool(ingest_events_from_text, text, body.course_id, body.source, user_id)
 
-    # ── Multi-Pass: if LLM returned nothing, run regex fuzzy scan ───────────
-    if not raw_events:
-        print(
-            "[Triton Ingest] LLM returned 0 events — "
-            "running fuzzy regex fallback pass"
-        )
-        raw_events = fuzzy_exam_scan(text, body.course_id)
 
-    now = datetime.now(timezone.utc).isoformat()
-    saved: list[dict] = []
-
-    confirmed: list[dict] = []
-    drafts:    list[dict] = []
-
-    for ev in raw_events:
-        if not ev.get("title"):
-            continue
-        record = {
-            "id":          f"cal_{uuid.uuid4().hex[:8]}",
-            "course_id":   body.course_id,
-            "title":       ev["title"],
-            "type":        ev["type"],
-            "due_date":    ev["due_date"],
-            "weight":      ev.get("weight", 0),
-            "description": ev.get("description", ""),
-            "completed":   False,
-            # Draft events have source="draft" so the frontend can identify them
-            "source":      "draft" if ev.get("is_draft") else body.source,
-            "created_at":  now,
-        }
-        if ev.get("is_draft"):
-            drafts.append(record)
-        else:
-            confirmed.append(record)
-
-    # Persist only confirmed events; deduplicate against what's already stored
-    from services.supabase_service import add_assignments, is_configured
-    if is_configured() and user_id != "local":
-        if confirmed:
-            add_assignments(user_id, confirmed)
-    else:
-        existing  = _load_local(body.course_id)
-        merged    = _dedup(existing + confirmed)   # existing wins on title+date collision
-        # Only count truly new records
-        new_count = len(merged) - len(existing)
-        _save_local(body.course_id, merged)
-        print(f"[Triton Ingest] Saved {new_count} new event(s) "
-              f"({len(confirmed) - new_count} duplicate(s) skipped)")
-
-    return {
-        "status":           "success",
-        "events_extracted": len(confirmed),
-        "events":           confirmed,
-        "draft_events":     drafts,      # Fix 3: returned for user review
-    }
+@router.post("/calendar/rescan/{course_id}")
+async def rescan_course_materials(course_id: str, request: Request):
+    """
+    Re-extract dates from documents already indexed for this course (e.g. a
+    syllabus uploaded while extraction was failing) without re-uploading.
+    """
+    from services.rag_service import get_course_text
+    text = get_course_text(course_id)
+    if not text.strip():
+        raise HTTPException(status_code=404, detail="No indexed documents for this course.")
+    return await run_in_threadpool(ingest_events_from_text, text, course_id, "syllabus", _user_id(request))
 
 
 @router.post("/calendar/events/{course_id}")

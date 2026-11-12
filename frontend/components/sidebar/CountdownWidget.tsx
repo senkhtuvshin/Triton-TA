@@ -17,17 +17,21 @@ export default function CountdownWidget({ courseId, onProblemClick }: CountdownW
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // Ignore responses for a course we've since switched away from
+    let stale = false;
+    const apply = (d: SyllabusResponse) => { if (!stale) setData(d); };
+
     setLoading(true);
     getSyllabus(courseId)
-      .then(setData)
+      .then(apply)
       .catch(console.error)
-      .finally(() => setLoading(false));
+      .finally(() => { if (!stale) setLoading(false); });
 
     // Refresh every 5 minutes in the background
     const interval = setInterval(() => {
-      getSyllabus(courseId).then(setData).catch(console.error);
+      getSyllabus(courseId).then(apply).catch(console.error);
     }, 5 * 60 * 1000);
-    return () => clearInterval(interval);
+    return () => { stale = true; clearInterval(interval); };
   // refreshKey is intentionally included: any successful event save triggers a re-fetch
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [courseId, refreshKey]);

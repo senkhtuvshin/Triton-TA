@@ -6,8 +6,12 @@ from __future__ import annotations
 import os
 import json
 import uuid
+import shutil
+import tempfile
 from datetime import datetime, timezone
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from routers.calendar import ingest_events_from_text
 from models.schemas import UploadResponseExtended
 from services.pdf_service import parse_and_chunk_pdf
 from services.rag_service import add_chunks, list_documents
@@ -18,10 +22,6 @@ router = APIRouter()
 _REGISTRY_PATH = os.path.join(
     os.path.dirname(os.path.dirname(__file__)), "data", "documents_registry.json"
 )
-_SYLLABI_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(__file__)), "data", "syllabi"
-)
-
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -41,49 +41,43 @@ def _save_registry(registry: list[dict]):
         json.dump(registry, f, indent=2)
 
 
-def _syllabus_path(course_id: str) -> str:
-    return os.path.join(_SYLLABI_DIR, f"{course_id}_syllabus.json")
+# Calendar event type → syllabus event type used by the upload response
+def _to_syllabus_type(ev: dict) -> str:
+    t = ev["type"]
+    if t == "EXAM":
+        return "final" if "final" in ev["title"].lower() else "midterm"
+    return {"ASSIGNMENT": "homework_due", "QUIZ": "quiz"}.get(t, "lecture")
 
 
-def _ensure_syllabus(course_id: str) -> None:
-    """Create a blank syllabus JSON for new/custom courses if none exists."""
-    path = _syllabus_path(course_id)
-    if not os.path.isfile(path):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as f:
-            json.dump({"course_id": course_id, "events": []}, f, indent=2)
+def _index_pdf(tmp_path: str, course_id: str, document_type: str, user_id: str):
+    """
+    Chunk + embed the PDF. For syllabi, also extract every dated event from the
+    *whole* document into the course calendar (which feeds the countdown) and
+    build a short summary.
+    """
+    chunks    = parse_and_chunk_pdf(tmp_path, course_id)
+    n_indexed = add_chunks(course_id, chunks)
 
+    summary_spark:    list[str]  = []
+    extracted_events: list[dict] = []
+    if document_type == "syllabus" and chunks:
+        full_text = "\n".join(c["text"] for c in chunks)
+        try:
+            result = ingest_events_from_text(full_text, course_id, "syllabus", user_id)
+            extracted_events = [
+                {"type": _to_syllabus_type(e), "title": e["title"], "date": e["due_date"], "topics_covered": []}
+                for e in result["events"] if e["due_date"] != "TBD"
+            ]
+        except Exception as e:
+            print(f"[Triton Upload] Date extraction failed for {course_id}: {e}")
+            summary_spark.append(f"Indexed for chat, but date extraction failed: {e}")
+        try:
+            # Summary only needs the opening of the syllabus (fits the model's context)
+            summary_spark = extract_syllabus_metadata(full_text[:3500], course_id).get("summary_spark", []) + summary_spark
+        except Exception as e:
+            print(f"[Triton Upload] Summary failed for {course_id}: {e}")
 
-def _merge_extracted_events(course_id: str, new_events: list[dict]) -> int:
-    _ensure_syllabus(course_id)
-    path = _syllabus_path(course_id)
-    if not os.path.isfile(path):
-        return 0
-    with open(path) as f:
-        syllabus = json.load(f)
-    existing      = syllabus.get("events", [])
-    existing_keys = {(e.get("title", "").lower(), e.get("date", "")) for e in existing}
-    added = 0
-    for ev in new_events:
-        if ev.get("date") == "TBD":
-            continue
-        key = (ev["title"].lower(), ev["date"])
-        if key in existing_keys:
-            continue
-        existing.append({
-            "id":               f"auto_{uuid.uuid4().hex[:6]}",
-            "type":             ev["type"],
-            "title":            ev["title"],
-            "date":             ev["date"],
-            "topics_covered":   ev.get("topics_covered", []),
-            "practice_problems": [],
-        })
-        existing_keys.add(key)
-        added += 1
-    syllabus["events"] = sorted(existing, key=lambda e: e.get("date", "9999"))
-    with open(path, "w") as f:
-        json.dump(syllabus, f, indent=2)
-    return added
+    return n_indexed, summary_spark[:4], extracted_events
 
 
 # ── Endpoints ──────────────────────────────────────────────────────────────────
@@ -97,36 +91,27 @@ async def upload_pdf(
 ):
     user_id = _user_id(request)
 
-    if not file.filename or not file.filename.endswith(".pdf"):
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are accepted.")
 
-    tmp_path = f"/tmp/{uuid.uuid4()}_{file.filename}"
     contents = await file.read()
     if len(contents) > 20 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="File too large. Max 20MB.")
 
+    # Keep the original basename: it becomes the citation label and the chunk-id
+    # key, so re-uploading the same file upserts instead of duplicating chunks.
+    tmp_dir  = tempfile.mkdtemp(prefix="triton_upload_")
+    tmp_path = os.path.join(tmp_dir, os.path.basename(file.filename))
     with open(tmp_path, "wb") as f:
         f.write(contents)
 
-    summary_spark:    list[str]  = []
-    extracted_events: list[dict] = []
-
     try:
-        chunks    = parse_and_chunk_pdf(tmp_path, course_id)
-        n_indexed = add_chunks(course_id, chunks)
-
-        if document_type == "syllabus" and chunks:
-            full_text = " ".join(c["text"] for c in chunks[:20])
-            try:
-                meta             = extract_syllabus_metadata(full_text, course_id)
-                summary_spark    = meta.get("summary_spark", [])
-                extracted_events = meta.get("events", [])
-                _merge_extracted_events(course_id, extracted_events)
-            except Exception as e:
-                summary_spark = [f"Syllabus indexed ({n_indexed} chunks). Metadata extraction failed: {e}"]
-
+        # Parsing, embedding and LLM extraction all block — run them off the event loop
+        n_indexed, summary_spark, extracted_events = await run_in_threadpool(
+            _index_pdf, tmp_path, course_id, document_type, user_id
+        )
     finally:
-        os.remove(tmp_path)
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
     document_id = f"doc_{uuid.uuid4().hex[:8]}_{course_id}"
     doc_record  = {
@@ -143,7 +128,11 @@ async def upload_pdf(
     if is_configured() and user_id != "local":
         add_document(user_id, doc_record)
     else:
-        registry = _load_registry()
+        # Re-uploading the same file replaces its entry instead of listing it twice
+        registry = [
+            d for d in _load_registry()
+            if not (d["course_id"] == course_id and d["file_name"] == file.filename)
+        ]
         registry.append(doc_record)
         _save_registry(registry)
 
