@@ -1,43 +1,48 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { CourseContext } from "@/lib/CourseContext";
 import { useAuth } from "@/lib/AuthContext";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import {
+  LOCAL_DEV_OWNER,
   loadCourses,
   addCourse  as registryAdd,
   removeCourse as registryRemove,
   saveCourses,
+  loadActiveCourse,
+  saveActiveCourse,
+  reconcileCourses,
   codeToId,
 } from "@/lib/courseRegistry";
-import { DEFAULT_COURSES, type Course } from "@/lib/types";
+import type { Course } from "@/lib/types";
+import { listCourses, registerCourse } from "@/lib/api";
 import TopBar from "@/components/layout/TopBar";
 import Sidebar from "@/components/layout/Sidebar";
 import AuthModal from "@/components/auth/AuthModal";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-const ACTIVE_COURSE_KEY = "ucsd_agent_active_course";
-
 function postCourse(id: string, code: string, name: string) {
-  fetch(`${API_URL}/api/courses`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id, code, name }),
-  }).catch(() => {/* non-critical — localStorage is the primary store */});
+  registerCourse(id, code, name).catch(() => {/* non-critical — the next sync retries */});
 }
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const [courses,    setCourses]    = useState<Course[]>(DEFAULT_COURSES);
+  const [courses,    setCourses]    = useState<Course[]>([]);
   const [courseId,   setCourseIdState] = useState<string>("math20c");
+  const { user, loading } = useAuth();
 
-  // Every course switch is remembered, so a page refresh doesn't switch courses.
-  // (Written here rather than in an effect: Strict Mode's double-mount would
-  // otherwise persist the default before the saved value is restored.)
-  const setCourseId = (id: string) => {
+  // Whose browser-saved state to use: the signed-in Supabase user, or the
+  // dev-bypass user when Supabase isn't configured. undefined = auth still
+  // loading; null = signed out (no saved state is shown at all).
+  const owner: string | null | undefined =
+    !isSupabaseConfigured ? LOCAL_DEV_OWNER : loading ? undefined : (user?.id ?? null);
+
+  // Every course switch is remembered per account, so a page refresh doesn't
+  // switch courses. (Written here rather than in an effect: Strict Mode's
+  // double-mount would otherwise persist the default before the saved value is restored.)
+  const setCourseId = useCallback((id: string) => {
     setCourseIdState(id);
-    try { localStorage.setItem(ACTIVE_COURSE_KEY, id); } catch {/* ignore */}
-  };
+    if (owner) saveActiveCourse(owner, id);
+  }, [owner]);
   const [refreshKey, setRefreshKey] = useState(0);
   // False until the saved course list / active course are loaded. Pages and the
   // sidebar wait for it so they don't fetch data for the default course first.
@@ -47,46 +52,41 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const router   = useRouter();
   const pathname = usePathname();
-  const { user, loading } = useAuth();
 
-  // Hydrate course list from localStorage on mount, then reconcile with the
-  // backend registry. The backend list wins, so a course deleted anywhere stays
-  // deleted (local-only leftovers are dropped instead of being re-registered).
+  // Load the current account's saved courses whenever the account changes, then
+  // reconcile with that account's backend list. Nothing carries over from a
+  // previous account: signing out clears the list, and each owner has its own key.
   useEffect(() => {
-    const local = loadCourses();
-    setCourses(local);
-    // Restore the last active course so a page refresh doesn't switch courses
-    try {
-      const saved = localStorage.getItem(ACTIVE_COURSE_KEY);
-      if (saved && !/^\/course\//.test(window.location.pathname)) setCourseIdState(saved);
-    } catch {/* storage unavailable — keep default */}
+    if (owner === undefined) return;          // auth still loading
+    if (owner === null) {                      // signed out
+      setCourses([]);
+      setHydrated(false);
+      return;
+    }
+    let cancelled = false;
+    const cached = loadCourses(owner);
+    setCourses(cached);
+    const saved = loadActiveCourse(owner);
+    if (saved && !/^\/course\//.test(window.location.pathname)) setCourseIdState(saved);
     setHydrated(true);
-    fetch(`${API_URL}/api/courses`)
-      .then((r) => (r.ok ? r.json() : { courses: [] }))
-      .then(({ courses: remote }: { courses: Course[] }) => {
-        if (!remote.length) {
-          // Fresh backend: seed it from this browser's list
-          local.forEach((c) => postCourse(c.id, c.code, c.name));
-          return;
-        }
-        // Keep this browser's ordering for courses both sides know about
-        const remoteIds = new Set(remote.map((c) => c.id));
-        const localIds  = new Set(local.map((c) => c.id));
-        const merged = [
-          ...local.filter((c) => remoteIds.has(c.id)),
-          ...remote.filter((c) => !localIds.has(c.id)),
-        ];
-        setCourses(saveCourses(merged));
+
+    listCourses()
+      .then(({ courses: remote }) => {
+        if (cancelled) return;                 // account changed mid-request
+        const { courses: merged, toRegister } = reconcileCourses(cached, remote);
+        toRegister.forEach((c) => postCourse(c.id, c.code, c.name));
+        setCourses(saveCourses(owner, merged));
       })
-      .catch(() => {/* backend offline — localStorage list still works */});
-  }, []);
+      .catch(() => {/* backend offline — this account's saved list still works */});
+    return () => { cancelled = true; };
+  }, [owner]);
 
   // If the active course was removed (or never existed), fall back to the first one
   useEffect(() => {
     if (courses.length && !courses.some((c) => c.id === courseId)) {
       setCourseId(courses[0].id);
     }
-  }, [courses, courseId]);
+  }, [courses, courseId, setCourseId]);
 
   // Sync active courseId from the URL when navigating to /course/[id].
   // This keeps state correct on hard-reload, bookmark, or browser back/forward.
@@ -105,7 +105,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // ── Course management ───────────────────────────────────────────────────────
 
   const handleAddCourse = (code: string, name: string) => {
-    const updated = registryAdd(courses, code, name);
+    if (!owner) return;
+    const updated = registryAdd(owner, courses, code, name);
     setCourses(updated);
     const id = codeToId(code);
     setCourseId(id);
@@ -115,7 +116,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   };
 
   const handleRemoveCourse = (id: string) => {
-    const updated = registryRemove(courses, id);
+    if (!owner) return;
+    const updated = registryRemove(owner, courses, id);
     setCourses(updated);
     // Always redirect home; if the sidebar is now empty the user can add a course
     if (courseId === id) {

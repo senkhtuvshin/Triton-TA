@@ -163,7 +163,7 @@ export interface BriefingResponse {
   is_new_course:    boolean;   // true when no errors logged yet for this course
 }
 
-// ── Crowdsourced Trending Topics ─────────────────────────────────────────
+// ── Topic counts (the caller's own unresolved errors) ─────────────────────────────────────────
 
 export interface TrendingTopic {
   topic: string;
@@ -177,12 +177,21 @@ export interface TrendingTopicsResponse {
 
 // ── Calendar Events ───────────────────────────────────────────────────────
 
-export type CalendarEventType =
-  | "EXAM"
-  | "ASSIGNMENT"
-  | "QUIZ"
-  | "LECTURE"
-  | "OFFICE_HOURS";
+/** Every event type the backend accepts; also drives the type dropdowns. */
+export const CALENDAR_EVENT_TYPES = [
+  "EXAM",
+  "ASSIGNMENT",
+  "QUIZ",
+  "LECTURE",
+  "OFFICE_HOURS",
+] as const;
+
+export type CalendarEventType = (typeof CALENDAR_EVENT_TYPES)[number];
+
+/** Narrows an arbitrary string (e.g. a <select> value) to a CalendarEventType. */
+export function isCalendarEventType(value: string): value is CalendarEventType {
+  return (CALENDAR_EVENT_TYPES as readonly string[]).includes(value);
+}
 
 export type CalendarEventSource = "manual" | "scraped" | "syllabus" | "google_doc";
 
@@ -197,6 +206,22 @@ export interface CalendarEvent {
   completed:   boolean;
   source:      CalendarEventSource;
   created_at:  string;
+  due_at?:      string | null;   // exact due time (imported from Canvas), ISO-8601
+  timezone?:    string | null;   // IANA zone due_at is shown in, e.g. America/Los_Angeles
+  external_id?: string | null;   // canvas:<host>:<course>:<assignment>
+}
+
+/** "11:59 PM PDT" in the event's own time zone, or null if it has no exact time. */
+export function formatDueTime(ev: Pick<CalendarEvent, "due_at" | "timezone">): string | null {
+  if (!ev.due_at) return null;
+  const d = new Date(ev.due_at);
+  if (Number.isNaN(d.getTime())) return null;
+  try {
+    return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit",
+                                           timeZone: ev.timezone ?? undefined, timeZoneName: "short" });
+  } catch {
+    return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+  }
 }
 
 export interface CalendarEventsResponse {

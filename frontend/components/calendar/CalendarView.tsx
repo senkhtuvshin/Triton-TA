@@ -2,7 +2,7 @@
 import { useState, useMemo } from "react";
 import { ChevronLeft, ChevronRight, CheckCircle2, Circle, Trash2 } from "lucide-react";
 import type { CalendarEvent, Course } from "@/lib/types";
-import { EVENT_COLORS, EVENT_LABELS } from "@/lib/types";
+import { EVENT_COLORS, EVENT_LABELS, formatDueTime } from "@/lib/types";
 import { courseColor } from "./CourseFilter";
 
 // ── Types ─────────────────────────────────────────────────────────────────
@@ -361,6 +361,7 @@ function DayDetail({
                   <p className="text-white text-xs font-semibold truncate">{ev.title}</p>
                   <p className="text-[10px] mt-0.5" style={{ color: tColor }}>
                     {EVENT_LABELS[ev.type]}
+                    {formatDueTime(ev) && <span className="text-white/60 ml-1">· due {formatDueTime(ev)}</span>}
                     {ev.weight > 0 && <span className="text-white/40 ml-1">· {ev.weight}%</span>}
                   </p>
                   {course && (

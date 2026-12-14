@@ -20,7 +20,6 @@ export default function PracticeProblems({ problems, onProblemClick }: PracticeP
             label={`${p.source} #${p.problem}`}
             sublabel={p.reason ?? undefined}
             onClick={() => onProblemClick(p.problem, p.source)}
-            expandedWidth="w-[212px]"
           />
         ))}
       </div>

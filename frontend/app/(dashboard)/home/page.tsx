@@ -156,11 +156,11 @@ function BriefingBanner({
           )}
         </div>
 
-        {/* Community heat map */}
+        {/* Your most frequent unresolved topics (never pooled across users) */}
         {trending.length > 0 && (
           <div className="mt-2 pt-2 border-t border-white/10">
             <p className="text-[10px] uppercase tracking-widest text-white/35 mb-1.5 font-medium">
-              🔥 Triton Community struggling with
+              Your open topics
             </p>
             <div className="flex flex-wrap gap-1.5">
               {trending.map((t) => (

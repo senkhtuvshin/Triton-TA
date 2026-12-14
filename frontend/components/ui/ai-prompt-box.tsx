@@ -390,6 +390,11 @@ declare global {
   }
 }
 
+// Search / Deep Think / Study Notes and image attachments have no backend support
+// yet (the toggles only prefixed the message; images were dropped on send).
+// Hidden until they're wired up so every visible control actually works.
+const SHOW_UNWIRED_TOOLS = false;
+
 export const PromptInputBox = React.forwardRef<HTMLDivElement, PromptInputBoxProps>(
   ({ onSend = () => {}, isLoading = false, placeholder = "Ask your UCSD TA...", className }, ref) => {
     const [input, setInput] = React.useState("");
@@ -460,6 +465,7 @@ export const PromptInputBox = React.forwardRef<HTMLDivElement, PromptInputBoxPro
     const isImageFile = (f: File) => f.type.startsWith("image/");
 
     const processFile = (file: File) => {
+      if (!SHOW_UNWIRED_TOOLS) return;
       if (!isImageFile(file) || file.size > 10 * 1024 * 1024) return;
       setFiles([file]);
       const reader = new FileReader();
@@ -558,6 +564,7 @@ export const PromptInputBox = React.forwardRef<HTMLDivElement, PromptInputBoxPro
           {/* Actions row */}
           <PromptInputActions className="flex items-center justify-between gap-2 p-0 pt-2">
             {/* Left: tools */}
+            {SHOW_UNWIRED_TOOLS ? (
             <div className={cn("flex items-center gap-1 transition-opacity duration-300", isRecording ? "opacity-0 invisible h-0" : "opacity-100 visible")}>
               {/* Attach */}
               <PromptInputAction tooltip="Attach image">
@@ -593,6 +600,7 @@ export const PromptInputBox = React.forwardRef<HTMLDivElement, PromptInputBoxPro
                 />
               </div>
             </div>
+            ) : <div />}
 
             {/* Right: send/mic/stop */}
             <PromptInputAction tooltip={isLoading ? "Stop" : isRecording ? "Stop & review transcription" : hasContent ? "Send" : "Voice input (Web Speech API)"}>

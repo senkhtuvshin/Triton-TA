@@ -9,7 +9,7 @@ import {
 import { useCourse } from "@/lib/CourseContext";
 import { getCalendarEvents, getHomeworkErrors, ingestText, addCalendarEvent } from "@/lib/api";
 import type { CalendarEvent, IngestResponse } from "@/lib/types";
-import { EVENT_COLORS, EVENT_LABELS } from "@/lib/types";
+import { CALENDAR_EVENT_TYPES, EVENT_COLORS, EVENT_LABELS, isCalendarEventType } from "@/lib/types";
 
 // ── Quick-link cards ──────────────────────────────────────────────────────
 
@@ -94,10 +94,13 @@ function QuickAddModal({
           <div className="flex gap-2">
             <select
               value={type}
-              onChange={(e) => setType(e.target.value)}
+              onChange={(e) => {
+                const value = e.target.value;
+                if (isCalendarEventType(value)) setType(value);
+              }}
               className="flex-1 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none"
             >
-              {["EXAM","ASSIGNMENT","QUIZ","LECTURE","OFFICE_HOURS"].map((t) => (
+              {CALENDAR_EVENT_TYPES.map((t) => (
                 <option key={t} value={t} className="bg-[#182B49]">{t}</option>
               ))}
             </select>

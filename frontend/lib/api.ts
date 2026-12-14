@@ -9,32 +9,23 @@ import type {
   UploadResponseExtended,
   TrendingTopicsResponse,
 } from "./types";
+import { supabase } from "./supabase";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
-/** Retrieve the logged-in Supabase user ID, if any. Used as X-User-ID header. */
-function getUserId(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    // Supabase stores the session in localStorage under this key pattern
-    const keys = Object.keys(localStorage).filter((k) =>
-      k.startsWith("sb-") && k.endsWith("-auth-token")
-    );
-    if (!keys.length) return null;
-    const raw  = localStorage.getItem(keys[0]);
-    if (!raw)  return null;
-    const sess = JSON.parse(raw);
-    return sess?.user?.id ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/** Build common headers for API calls, injecting user identity when available. */
-function headers(extra?: Record<string, string>): Record<string, string> {
+/**
+ * Headers for API calls. When Supabase auth is configured, attaches the current
+ * session's access token; the backend verifies it and derives the user from it.
+ * (getSession() refreshes an expired token first.) Without Supabase, no token is
+ * sent and the backend only answers if its development bypass is enabled.
+ */
+async function authHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
   const h: Record<string, string> = { ...extra };
-  const uid = getUserId();
-  if (uid) h["X-User-ID"] = uid;
+  if (supabase) {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    if (token) h["Authorization"] = `Bearer ${token}`;
+  }
   return h;
 }
 
@@ -55,7 +46,7 @@ export function streamChat(
     try {
       const res = await fetch(`${API_URL}/api/chat`, {
         method: "POST",
-        headers: headers({ "Content-Type": "application/json" }),
+        headers: await authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           message,
           course_id: courseId,
@@ -100,7 +91,7 @@ export function streamChat(
 // --- Syllabus ---
 
 export async function getSyllabus(courseId: CourseId): Promise<SyllabusResponse> {
-  const res = await fetch(`${API_URL}/api/syllabus/${courseId}`, { headers: headers() });
+  const res = await fetch(`${API_URL}/api/syllabus/${courseId}`, { headers: await authHeaders() });
   if (!res.ok) throw new Error(`Failed to load syllabus: ${res.status}`);
   return res.json();
 }
@@ -108,7 +99,7 @@ export async function getSyllabus(courseId: CourseId): Promise<SyllabusResponse>
 // --- Homework Errors ---
 
 export async function getHomeworkErrors(courseId: CourseId): Promise<HomeworkErrorsResponse> {
-  const res = await fetch(`${API_URL}/api/homework-errors/${courseId}`, { headers: headers() });
+  const res = await fetch(`${API_URL}/api/homework-errors/${courseId}`, { headers: await authHeaders() });
   if (!res.ok) throw new Error(`Failed to load errors: ${res.status}`);
   return res.json();
 }
@@ -119,7 +110,7 @@ export async function logHomeworkError(
 ): Promise<HomeworkError> {
   const res = await fetch(`${API_URL}/api/homework-errors/${courseId}`, {
     method: "POST",
-    headers: headers({ "Content-Type": "application/json" }),
+    headers: await authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(error),
   });
   if (!res.ok) throw new Error(`Failed to log error: ${res.status}`);
@@ -134,7 +125,7 @@ export async function resolveHomeworkError(
 ): Promise<HomeworkError> {
   const res = await fetch(`${API_URL}/api/homework-errors/${courseId}`, {
     method: "PATCH",
-    headers: headers({ "Content-Type": "application/json" }),
+    headers: await authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ error_id: errorId, resolved }),
   });
   if (!res.ok) throw new Error(`Failed to resolve error: ${res.status}`);
@@ -151,7 +142,7 @@ export async function updateErrorStatus(
     `${API_URL}/api/homework-errors/${courseId}/${errorId}/status`,
     {
       method: "PATCH",
-      headers: headers({ "Content-Type": "application/json" }),
+      headers: await authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ status }),
     }
   );
@@ -162,7 +153,7 @@ export async function updateErrorStatus(
 /** Daily Triton briefing — stale errors + AI-generated greeting. */
 export async function getBriefing(courseId: CourseId): Promise<BriefingResponse> {
   const res = await fetch(`${API_URL}/api/homework-errors/${courseId}/briefing`, {
-    headers: headers(),
+    headers: await authHeaders(),
   });
   if (!res.ok) throw new Error(`Briefing failed: ${res.status}`);
   return res.json();
@@ -175,7 +166,7 @@ export async function getDeepDive(
 ): Promise<DeepDiveResponse> {
   const res = await fetch(
     `${API_URL}/api/homework-errors/${courseId}/${errorId}/deep-dive`,
-    { method: "POST", headers: headers() }
+    { method: "POST", headers: await authHeaders() }
   );
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Deep-dive failed" }));
@@ -198,7 +189,7 @@ export async function uploadPdf(
 
   const res = await fetch(`${API_URL}/api/upload-pdf`, {
     method: "POST",
-    headers: headers(),   // no Content-Type — browser sets multipart boundary
+    headers: await authHeaders(),   // no Content-Type — browser sets multipart boundary
     body: form,
   });
   if (!res.ok) {
@@ -212,7 +203,7 @@ export async function getDocuments(courseId?: CourseId) {
   const url = courseId
     ? `${API_URL}/api/documents?course_id=${courseId}`
     : `${API_URL}/api/documents`;
-  const res = await fetch(url, { headers: headers() });
+  const res = await fetch(url, { headers: await authHeaders() });
   if (!res.ok) throw new Error(`Failed to load documents: ${res.status}`);
   return res.json();
 }
@@ -221,7 +212,7 @@ export async function getDocuments(courseId?: CourseId) {
 
 export async function getCalendarEvents(courseId: string): Promise<import("./types").CalendarEventsResponse> {
   const res = await fetch(`${API_URL}/api/calendar/events/${courseId}`, {
-    headers: headers(),
+    headers: await authHeaders(),
   });
   if (!res.ok) throw new Error(`Calendar fetch failed: ${res.status}`);
   return res.json();
@@ -235,7 +226,7 @@ export async function ingestText(
 ): Promise<import("./types").IngestResponse> {
   const res = await fetch(`${API_URL}/api/calendar/ingest`, {
     method: "POST",
-    headers: headers({ "Content-Type": "application/json" }),
+    headers: await authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ text, course_id: courseId, source, google_doc_id: googleDocId }),
   });
   if (!res.ok) {
@@ -251,7 +242,7 @@ export async function addCalendarEvent(
 ): Promise<import("./types").CalendarEvent> {
   const res = await fetch(`${API_URL}/api/calendar/events/${courseId}`, {
     method: "POST",
-    headers: headers({ "Content-Type": "application/json" }),
+    headers: await authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(event),
   });
   if (!res.ok) throw new Error(`Add event failed: ${res.status}`);
@@ -261,7 +252,7 @@ export async function addCalendarEvent(
 export async function toggleEventComplete(eventId: string, completed: boolean) {
   const res = await fetch(`${API_URL}/api/calendar/events/${eventId}/complete`, {
     method: "PATCH",
-    headers: headers({ "Content-Type": "application/json" }),
+    headers: await authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ completed }),
   });
   if (!res.ok) throw new Error(`Toggle failed: ${res.status}`);
@@ -271,7 +262,7 @@ export async function toggleEventComplete(eventId: string, completed: boolean) {
 export async function deleteCalendarEvent(eventId: string) {
   const res = await fetch(`${API_URL}/api/calendar/events/${eventId}`, {
     method: "DELETE",
-    headers: headers(),
+    headers: await authHeaders(),
   });
   if (!res.ok) throw new Error(`Delete failed: ${res.status}`);
   return res.json();
@@ -282,7 +273,7 @@ export async function deleteCalendarEvent(eventId: string) {
 export async function deleteCourseData(courseId: string): Promise<{ deleted: string; files_removed: string[] }> {
   const res = await fetch(`${API_URL}/api/courses/${courseId}`, {
     method: "DELETE",
-    headers: headers(),
+    headers: await authHeaders(),
   });
   if (!res.ok) throw new Error(`Delete course failed: ${res.status}`);
   return res.json();
@@ -292,8 +283,25 @@ export async function deleteCourseData(courseId: string): Promise<{ deleted: str
 
 export async function getTrendingTopics(courseId: CourseId): Promise<TrendingTopicsResponse> {
   const res = await fetch(`${API_URL}/api/trending-topics/${courseId}`, {
-    headers: headers(),
+    headers: await authHeaders(),
   });
   if (!res.ok) throw new Error(`Trending topics failed: ${res.status}`);
   return res.json();
+}
+
+// --- Courses ---
+
+export async function listCourses(): Promise<{ courses: import("./types").Course[] }> {
+  const res = await fetch(`${API_URL}/api/courses`, { headers: await authHeaders() });
+  if (!res.ok) throw new Error(`Failed to load courses: ${res.status}`);
+  return res.json();
+}
+
+export async function registerCourse(id: string, code: string, name: string): Promise<void> {
+  const res = await fetch(`${API_URL}/api/courses`, {
+    method: "POST",
+    headers: await authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ id, code, name }),
+  });
+  if (!res.ok) throw new Error(`Failed to register course: ${res.status}`);
 }
