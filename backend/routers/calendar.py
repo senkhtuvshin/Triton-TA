@@ -3,28 +3,33 @@ Calendar / Universal Ingestor router.
 
 GET    /api/calendar/events/{course_id}         — List all events (syllabus + stored)
 POST   /api/calendar/ingest                     — Extract events from raw text or Google Doc
+POST   /api/calendar/import/canvas              — Import Canvas assignments (structured; no LLM)
+POST   /api/calendar/rescan/{course_id}         — Re-extract dates from the caller's indexed documents
 POST   /api/calendar/events/{course_id}         — Add a single manual event
 PATCH  /api/calendar/events/{event_id}/complete — Toggle completed flag
 DELETE /api/calendar/events/{event_id}          — Remove an event
+
+Every route acts only on the verified caller's own events.
 """
 from __future__ import annotations
 import os
-import json
+import re
 import uuid
 import httpx
 from datetime import datetime, timezone
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from services.llm_service import extract_calendar_events, fuzzy_exam_scan
 from services.countdown_service import load_syllabus
+from services.auth import User, current_user
+from services import supabase_service
+from services import canvas_import
+from services.user_storage import course_file, read_json, write_json, user_path, validate_course_id
 
 router = APIRouter()
 
-_CAL_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(__file__)), "data", "calendar"
-)
-os.makedirs(_CAL_DIR, exist_ok=True)
+_GOOGLE_DOC_ID = re.compile(r"^[A-Za-z0-9_-]{10,200}$")
 
 
 # ── Pydantic models ─────────────────────────────────────────────────────────
@@ -34,6 +39,22 @@ class IngestRequest(BaseModel):
     course_id:   str
     source:      str = "scraped"       # "scraped" | "manual" | "google_doc"
     google_doc_id: str | None = None   # if provided, backend fetches export
+
+
+class CanvasAssignmentIn(BaseModel):
+    canvas_assignment_id: str
+    title:     str
+    due_at:    str | None = None       # Canvas "Due" (ISO-8601 with offset)
+    lock_at:   str | None = None       # Canvas "Available until" — never used as the due date
+    unlock_at: str | None = None
+
+
+class CanvasImportRequest(BaseModel):
+    course_id:        str              # Triton course to import into
+    canvas_host:      str              # e.g. canvas.ucsd.edu
+    canvas_course_id: str
+    timezone:         str              # the user's Canvas time zone, e.g. America/Los_Angeles
+    assignments:      list[CanvasAssignmentIn] = Field(max_length=1000)
 
 
 class ManualEventRequest(BaseModel):
@@ -46,25 +67,29 @@ class ManualEventRequest(BaseModel):
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
-def _user_id(request: Request) -> str:
-    return request.headers.get("X-User-ID", "local")
+def _load_local(user_id: str, course_id: str) -> list[dict]:
+    return read_json(course_file(user_id, "calendar", course_id), {}).get("events", [])
 
 
-def _cal_path(course_id: str) -> str:
-    return os.path.join(_CAL_DIR, f"{course_id}_events.json")
+def _save_local(user_id: str, course_id: str, events: list[dict]) -> None:
+    write_json(course_file(user_id, "calendar", course_id), {"course_id": course_id, "events": events})
 
 
-def _load_local(course_id: str) -> list[dict]:
-    path = _cal_path(course_id)
-    if not os.path.isfile(path):
-        return []
-    with open(path) as f:
-        return json.load(f).get("events", [])
+def _local_course_ids(user_id: str) -> list[str]:
+    """Course ids that have a local calendar file for this user only."""
+    cal_dir = os.path.dirname(user_path(user_id, "calendar", "_"))
+    return [f[: -len("_events.json")] for f in sorted(os.listdir(cal_dir)) if f.endswith("_events.json")]
 
 
-def _save_local(course_id: str, events: list[dict]) -> None:
-    with open(_cal_path(course_id), "w") as f:
-        json.dump({"course_id": course_id, "events": events}, f, indent=2)
+def user_calendar_events(user: User, course_id: str) -> list[dict]:
+    """The caller's events for a course: seeded syllabus + local store + Supabase."""
+    events = _syllabus_to_cal_events(user.id, course_id) + _load_local(user.id, course_id)
+    if supabase_service.use_supabase(user):
+        sb_events = supabase_service.get_assignments(user.id, course_id)
+        if sb_events is None:
+            raise HTTPException(status_code=503, detail="Calendar storage is unavailable.")
+        events.extend(sb_events)
+    return _dedup(events)
 
 
 def _dedup_key(ev: dict) -> tuple:
@@ -87,9 +112,9 @@ def _dedup(events: list[dict]) -> list[dict]:
     return list(seen.values())
 
 
-def _syllabus_to_cal_events(course_id: str) -> list[dict]:
-    """Convert existing syllabus JSON events into CalendarEvent format."""
-    syllabus = load_syllabus(course_id)
+def _syllabus_to_cal_events(user_id: str, course_id: str) -> list[dict]:
+    """Convert the user's seeded syllabus JSON events into CalendarEvent format."""
+    syllabus = load_syllabus(user_id, course_id)
     out = []
     for ev in syllabus.get("events", []):
         etype = ev.get("type", "lecture").upper()
@@ -120,6 +145,8 @@ async def _fetch_google_doc(doc_id: str) -> str:
     Fetch a Google Doc as plain text via the public export URL.
     Only works if the document is publicly accessible / shared with link.
     """
+    if not _GOOGLE_DOC_ID.match(doc_id):
+        raise HTTPException(status_code=422, detail="Invalid Google Doc id.")
     url = f"https://docs.google.com/document/d/{doc_id}/export?format=txt"
     async with httpx.AsyncClient(timeout=15.0) as client:
         resp = await client.get(url, follow_redirects=True)
@@ -137,30 +164,15 @@ async def _fetch_google_doc(doc_id: str) -> str:
 # ── Endpoints ────────────────────────────────────────────────────────────────
 
 @router.get("/calendar/events/{course_id}")
-async def get_events(course_id: str, request: Request):
+async def get_events(course_id: str, user: User = Depends(current_user)):
     """
-    Merge three sources:
-      1. Syllabus JSON (static, read-only)
+    Merge the caller's three sources, deduplicated by normalized title + date + type:
+      1. Seeded syllabus JSON (read-only)
       2. Local stored events (scraped / manual)
       3. Supabase assignments (if configured)
     """
-    user_id = _user_id(request)
-
-    # Source 1 — syllabus (legacy seeded JSON)
-    events = _syllabus_to_cal_events(course_id)
-
-    # Source 2 — local stored events (scraped / manual)
-    events.extend(_load_local(course_id))
-
-    # Source 3 — Supabase
-    from services.supabase_service import get_assignments, is_configured
-    if is_configured() and user_id != "local":
-        sb_events = get_assignments(user_id, course_id)
-        if sb_events:
-            events.extend(sb_events)
-
-    # Deduplicate across all three sources (normalized title + date + type)
-    events = _dedup(events)
+    validate_course_id(course_id)
+    events = user_calendar_events(user, course_id)
 
     # Sort by due_date (TBD events go last)
     def sort_key(ev):
@@ -171,7 +183,7 @@ async def get_events(course_id: str, request: Request):
     return {"course_id": course_id, "events": events, "total": len(events)}
 
 
-def ingest_events_from_text(text: str, course_id: str, source: str, user_id: str = "local") -> dict:
+def ingest_events_from_text(text: str, course_id: str, source: str, user: User) -> dict:
     """
     Extract events from text (pasted syllabus, Canvas page, or a syllabus PDF's text)
     and save the confirmed ones to the course calendar. Drafts are returned for review.
@@ -220,16 +232,16 @@ def ingest_events_from_text(text: str, course_id: str, source: str, user_id: str
     drafts = [d for d in drafts if d["title"].strip().lower() not in confirmed_titles]
 
     # Persist only confirmed events; deduplicate against what's already stored
-    from services.supabase_service import add_assignments, is_configured
-    if is_configured() and user_id != "local":
-        if confirmed:
-            add_assignments(user_id, confirmed)
+    validate_course_id(course_id)
+    if supabase_service.use_supabase(user):
+        if confirmed and supabase_service.add_assignments(user.id, confirmed) is None:
+            raise HTTPException(status_code=503, detail="Calendar storage is unavailable.")
     else:
-        existing  = _load_local(course_id)
+        existing  = _load_local(user.id, course_id)
         merged    = _dedup(existing + confirmed)   # existing wins on title+date collision
         # Only count truly new records
         new_count = len(merged) - len(existing)
-        _save_local(course_id, merged)
+        _save_local(user.id, course_id, merged)
         print(f"[Triton Ingest] Saved {new_count} new event(s) "
               f"({len(confirmed) - new_count} duplicate(s) skipped)")
 
@@ -242,12 +254,12 @@ def ingest_events_from_text(text: str, course_id: str, source: str, user_id: str
 
 
 @router.post("/calendar/ingest")
-async def ingest_text(body: IngestRequest, request: Request):
+async def ingest_text(body: IngestRequest, user: User = Depends(current_user)):
     """
     Universal Ingestor.  Accepts raw text or a Google Doc ID.
     Runs the event extraction LLM pipeline and saves results.
     """
-    user_id = _user_id(request)
+    validate_course_id(body.course_id)
     text = body.text
 
     # Google Doc Bridge — fetch export if doc_id provided
@@ -258,26 +270,77 @@ async def ingest_text(body: IngestRequest, request: Request):
         raise HTTPException(status_code=400, detail="No text to process.")
 
     # Blocking LLM work runs in a thread so other requests aren't frozen meanwhile
-    return await run_in_threadpool(ingest_events_from_text, text, body.course_id, body.source, user_id)
+    return await run_in_threadpool(ingest_events_from_text, text, body.course_id, body.source, user)
+
+
+@router.post("/calendar/import/canvas")
+async def import_canvas_assignments(body: CanvasImportRequest, user: User = Depends(current_user)):
+    """
+    Import a Canvas course's assignments for the caller. Each assignment keeps its
+    own title, id and due time; importing again updates the same events.
+    """
+    validate_course_id(body.course_id)
+    try:
+        records, skipped = canvas_import.build_events(
+            body.course_id, body.canvas_host, body.canvas_course_id, body.timezone,
+            [a.model_dump() for a in body.assignments])
+    except canvas_import.CanvasImportError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    if supabase_service.use_supabase(user):
+        result = supabase_service.upsert_external_assignments(
+            user.id, body.course_id, records, canvas_import.changes)
+        if result is None:
+            raise HTTPException(status_code=503, detail="Calendar storage is unavailable.")
+    else:
+        result = _upsert_local(user.id, body.course_id, records)
+    return {"status": "success", "skipped_no_due_date": skipped, **result}
+
+
+def _upsert_local(user_id: str, course_id: str, records: list[dict]) -> dict:
+    events = _load_local(user_id, course_id)
+    index = {e["external_id"]: e for e in events if e.get("external_id")}
+    created = updated = unchanged = 0
+    out = []
+    now = datetime.now(timezone.utc).isoformat()
+    for rec in records:
+        old = index.get(rec["external_id"])
+        if old is None:
+            new = {"id": f"cal_{uuid.uuid4().hex[:8]}", **rec, "created_at": now}
+            events.append(new)
+            index[rec["external_id"]] = new
+            created += 1
+            out.append(new)
+            continue
+        diff = canvas_import.changes(old, rec)
+        if diff:
+            old.update(diff)
+            updated += 1
+        else:
+            unchanged += 1
+        out.append(old)
+    _save_local(user_id, course_id, events)
+    return {"created": created, "updated": updated, "unchanged": unchanged, "events": out}
 
 
 @router.post("/calendar/rescan/{course_id}")
-async def rescan_course_materials(course_id: str, request: Request):
+async def rescan_course_materials(course_id: str, user: User = Depends(current_user)):
     """
-    Re-extract dates from documents already indexed for this course (e.g. a
-    syllabus uploaded while extraction was failing) without re-uploading.
+    Re-extract dates from the caller's documents already indexed for this course
+    (e.g. a syllabus uploaded while extraction was failing) without re-uploading.
     """
+    validate_course_id(course_id)
     from services.rag_service import get_course_text
-    text = get_course_text(course_id)
+    text = get_course_text(user.id, course_id)
     if not text.strip():
         raise HTTPException(status_code=404, detail="No indexed documents for this course.")
-    return await run_in_threadpool(ingest_events_from_text, text, course_id, "syllabus", _user_id(request))
+    return await run_in_threadpool(ingest_events_from_text, text, course_id, "syllabus", user)
 
 
 @router.post("/calendar/events/{course_id}")
-async def add_event(course_id: str, body: ManualEventRequest, request: Request):
+async def add_event(course_id: str, body: ManualEventRequest, user: User = Depends(current_user)):
     """Add a single manually-entered calendar event."""
-    user_id = _user_id(request)
+    validate_course_id(course_id)
     record = {
         "id":          f"cal_{uuid.uuid4().hex[:8]}",
         "course_id":   course_id,
@@ -291,64 +354,54 @@ async def add_event(course_id: str, body: ManualEventRequest, request: Request):
         "created_at":  datetime.now(timezone.utc).isoformat(),
     }
 
-    from services.supabase_service import add_assignments, is_configured
-    if is_configured() and user_id != "local":
-        add_assignments(user_id, [record])
-    else:
-        existing = _load_local(course_id)
-        existing.append(record)
-        _save_local(course_id, existing)
+    if supabase_service.use_supabase(user):
+        rows = supabase_service.add_assignments(user.id, [record])
+        if not rows:
+            raise HTTPException(status_code=503, detail="Calendar storage is unavailable.")
+        return rows[0]
 
+    existing = _load_local(user.id, course_id)
+    existing.append(record)
+    _save_local(user.id, course_id, existing)
     return record
 
 
 @router.patch("/calendar/events/{event_id}/complete")
-async def toggle_complete(event_id: str, request: Request):
-    """Toggle the completed flag on a calendar event."""
-    user_id = _user_id(request)
+async def toggle_complete(event_id: str, request: Request, user: User = Depends(current_user)):
+    """Toggle the completed flag on one of the caller's calendar events."""
     body = await request.json()
     completed = bool(body.get("completed", True))
 
-    from services.supabase_service import update_assignment, is_configured
-    if is_configured() and user_id != "local":
-        row = update_assignment(user_id, event_id, {"completed": completed})
+    if supabase_service.use_supabase(user):
+        row = supabase_service.update_assignment(user.id, event_id, {"completed": completed})
         if row:
             return row
+        raise HTTPException(status_code=404, detail=f"Event {event_id} not found")
 
-    # Local fallback — search all course files
-    for fname in os.listdir(_CAL_DIR):
-        if not fname.endswith("_events.json"):
-            continue
-        course_id = fname.replace("_events.json", "")
-        events = _load_local(course_id)
+    for course_id in _local_course_ids(user.id):
+        events = _load_local(user.id, course_id)
         for ev in events:
             if ev["id"] == event_id:
                 ev["completed"] = completed
-                _save_local(course_id, events)
+                _save_local(user.id, course_id, events)
                 return ev
 
     raise HTTPException(status_code=404, detail=f"Event {event_id} not found")
 
 
 @router.delete("/calendar/events/{event_id}")
-async def delete_event(event_id: str, request: Request):
-    """Delete a calendar event (cannot delete syllabus-source events)."""
-    user_id = _user_id(request)
-
-    from services.supabase_service import delete_assignment, is_configured
-    if is_configured() and user_id != "local":
-        ok = delete_assignment(user_id, event_id)
-        if ok:
+async def delete_event(event_id: str, user: User = Depends(current_user)):
+    """Delete one of the caller's calendar events (cannot delete syllabus-source events)."""
+    if supabase_service.use_supabase(user):
+        if supabase_service.delete_assignment(user.id, event_id):
             return {"deleted": event_id}
+        raise HTTPException(status_code=404, detail=f"Event {event_id} not found")
 
-    for fname in os.listdir(_CAL_DIR):
-        if not fname.endswith("_events.json"):
-            continue
-        course_id = fname.replace("_events.json", "")
-        events = _load_local(course_id)
+    for course_id in _local_course_ids(user.id):
+        events = _load_local(user.id, course_id)
         filtered = [e for e in events if e["id"] != event_id]
         if len(filtered) < len(events):
-            _save_local(course_id, filtered)
+            _save_local(user.id, course_id, filtered)
             return {"deleted": event_id}
 
     raise HTTPException(status_code=404, detail=f"Event {event_id} not found")

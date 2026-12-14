@@ -1,8 +1,20 @@
 """
 RAG service: ChromaDB ingestion and semantic retrieval.
-One collection per course, cosine similarity, persistent across restarts.
+
+Isolation model
+---------------
+* One collection per (user, course). The name is a hash of both IDs, so one
+  user's documents are never in another user's collection.
+* Every chunk also carries user_id / course_id / document_id metadata and every
+  read filters on user_id, as a second safeguard.
+* Chunk IDs are "<document_id>_<index>", and document IDs are unique per
+  upload, so two users (or two files) can never overwrite each other's chunks.
+
+Collections named "course_<id>" were written by older, unscoped versions.
+They are never read here; see scripts/claim_legacy_data.py.
 """
 from __future__ import annotations
+import hashlib
 import os
 import chromadb
 from services.embedding_service import embed_texts
@@ -18,39 +30,55 @@ def _get_client() -> chromadb.PersistentClient:
     return _client
 
 
-def _get_collection(course_id: str):
-    client = _get_client()
-    return client.get_or_create_collection(
-        name=f"course_{course_id}",
-        metadata={"hnsw:space": "cosine"},
+def collection_name(user_id: str, course_id: str) -> str:
+    digest = hashlib.sha256(f"{user_id}\x00{course_id}".encode()).hexdigest()[:48]
+    return f"uc_{digest}"
+
+
+def _get_collection(user_id: str, course_id: str):
+    return _get_client().get_or_create_collection(
+        name=collection_name(user_id, course_id),
+        metadata={"hnsw:space": "cosine", "user_id": user_id, "course_id": course_id},
     )
 
 
-def add_chunks(course_id: str, chunks: list[dict]) -> int:
+def _owned(user_id: str, **extra) -> dict:
+    """Chroma `where` filter that always includes the owner."""
+    clauses = [{"user_id": user_id}] + [{k: v} for k, v in extra.items()]
+    return clauses[0] if len(clauses) == 1 else {"$and": clauses}
+
+
+def replace_document(user_id: str, course_id: str, document_id: str, source_file: str,
+                     chunks: list[dict], embeddings: list[list[float]] | None = None) -> int:
+    """
+    Index one uploaded file, replacing any earlier upload of the same file name
+    by this user in this course - including chunks a shorter new version no
+    longer has.
+    """
+    collection = _get_collection(user_id, course_id)
+    collection.delete(where=_owned(user_id, source_file=source_file))
     if not chunks:
         return 0
 
-    collection = _get_collection(course_id)
     texts = [c["text"] for c in chunks]
-    embeddings = embed_texts(texts)
-
-    ids = [
-        f"{course_id}_{c['metadata']['source_file']}_{c['metadata']['chunk_index']}"
+    if embeddings is None:
+        embeddings = embed_texts(texts)
+    metadatas = [
+        {**c["metadata"], "user_id": user_id, "course_id": course_id,
+         "document_id": document_id, "source_file": source_file}
         for c in chunks
     ]
-
-    # Upsert avoids duplicate errors on re-ingestion
     collection.upsert(
+        ids=[f"{document_id}_{m['chunk_index']}" for m in metadatas],
         documents=texts,
         embeddings=embeddings,
-        metadatas=[c["metadata"] for c in chunks],
-        ids=ids,
+        metadatas=metadatas,
     )
     return len(chunks)
 
 
-def retrieve_context(course_id: str, query: str, top_k: int = 4) -> list[dict]:
-    collection = _get_collection(course_id)
+def retrieve_context(user_id: str, course_id: str, query: str, top_k: int = 4) -> list[dict]:
+    collection = _get_collection(user_id, course_id)
     count = collection.count()
     if count == 0:
         return []
@@ -59,6 +87,7 @@ def retrieve_context(course_id: str, query: str, top_k: int = 4) -> list[dict]:
     results = collection.query(
         query_embeddings=[query_embedding],
         n_results=min(top_k, count),
+        where=_owned(user_id),
         include=["documents", "metadatas", "distances"],
     )
 
@@ -70,8 +99,8 @@ def retrieve_context(course_id: str, query: str, top_k: int = 4) -> list[dict]:
     )):
         # all-MiniLM question→passage matches typically land at 0.55–0.75 cosine
         # distance, so 0.8 keeps relevant chunks. The best hit is always kept:
-        # the collection is already scoped to this course, and grounding the TA
-        # in *something* from the syllabus beats letting it invent details.
+        # the collection is already scoped to this user's course, and grounding
+        # the TA in *something* from the syllabus beats letting it invent details.
         if dist < 0.8 or i == 0:
             filtered.append({
                 "text": doc,
@@ -82,27 +111,44 @@ def retrieve_context(course_id: str, query: str, top_k: int = 4) -> list[dict]:
     return filtered
 
 
-def list_documents(course_id: str) -> list[str]:
-    """Return unique source file names indexed for a course."""
-    collection = _get_collection(course_id)
+def _get_owned(user_id: str, course_id: str, **extra) -> tuple[list[dict], list[str]]:
+    collection = _get_collection(user_id, course_id)
     if collection.count() == 0:
-        return []
-    results = collection.get(include=["metadatas"])
-    files = {m.get("source_file", "") for m in results["metadatas"]}
-    return sorted(f for f in files if f)
+        return [], []
+    results = collection.get(where=_owned(user_id, **extra), include=["documents", "metadatas"])
+    return results["metadatas"], results["documents"]
 
 
-def get_course_text(course_id: str) -> str:
+def list_documents(user_id: str, course_id: str) -> list[str]:
+    """Unique source file names this user has indexed for a course."""
+    metadatas, _ = _get_owned(user_id, course_id)
+    return sorted({m.get("source_file", "") for m in metadatas} - {""})
+
+
+def get_course_text(user_id: str, course_id: str) -> str:
     """
-    Reassemble the indexed text for a course, document by document in chunk order.
-    Chunks overlap by ~150 chars; the repeated text is harmless for extraction.
+    Reassemble this user's indexed text for a course, document by document in
+    chunk order. Chunks overlap by ~150 chars; the repeated text is harmless for extraction.
     """
-    collection = _get_collection(course_id)
-    if collection.count() == 0:
-        return ""
-    results = collection.get(include=["documents", "metadatas"])
+    metadatas, documents = _get_owned(user_id, course_id)
     ordered = sorted(
-        zip(results["metadatas"], results["documents"]),
+        zip(metadatas, documents),
         key=lambda x: (x[0].get("source_file", ""), x[0].get("chunk_index", 0)),
     )
     return "\n".join(doc for _, doc in ordered)
+
+
+def get_document_chunks(user_id: str, course_id: str, source_file: str) -> list[dict]:
+    """All chunks of one of this user's uploaded files, in document order."""
+    metadatas, documents = _get_owned(user_id, course_id, source_file=source_file)
+    ordered = sorted(zip(metadatas, documents), key=lambda x: x[0].get("chunk_index", 0))
+    return [{"text": doc, "source": source_file, "chunk_index": m.get("chunk_index", 0)} for m, doc in ordered]
+
+
+def delete_course_index(user_id: str, course_id: str) -> bool:
+    """Drop this user's whole index for a course. Returns False if there was none."""
+    try:
+        _get_client().delete_collection(collection_name(user_id, course_id))
+        return True
+    except Exception:          # chromadb raises ValueError for a missing collection
+        return False

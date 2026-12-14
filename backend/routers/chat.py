@@ -9,31 +9,32 @@ Streams tokens back as Server-Sent Events:
 Phase 2: Socratic Check-for-Understanding
   If the user's question touches a topic they have an *unresolved* error in,
   the TA pivots to address that error before answering the new question.
+
+Everything the prompt is built from (documents, errors, calendar, retrieved
+chunks) belongs to the verified caller only.
 """
 from __future__ import annotations
-import os
+import re
 import json
-from datetime import date
-from fastapi import APIRouter
+from datetime import date, datetime
+from fastapi import APIRouter, Depends
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from models.schemas import ChatRequest
 from models.prompts import BASE_SYSTEM_PROMPT, SOCRATIC_PIVOT_BLOCK, get_course_name, get_course_context
 from services.rag_service import retrieve_context
 from services.llm_service import stream_chat
+from services.auth import User, current_user
 
 router = APIRouter()
 
 
 # ── Error helpers ──────────────────────────────────────────────────────────
 
-def _load_unresolved(course_id: str) -> list[dict]:
-    path = os.path.join("data", "homework_errors", f"{course_id}_errors.json")
-    if not os.path.isfile(path):
-        return []
-    with open(path) as f:
-        data = json.load(f)
+def _load_unresolved(user: User, course_id: str) -> list[dict]:
+    from routers.homework import load_errors_for_user
     return [
-        e for e in data.get("errors", [])
+        e for e in load_errors_for_user(user, course_id)
         if e.get("status", "unresolved") == "unresolved"
     ]
 
@@ -66,13 +67,13 @@ def _detect_overlap(message: str, unresolved: list[dict]) -> list[dict]:
     return matched
 
 
-def _build_schedule_context(course_id: str) -> str:
+def _build_schedule_context(user: User, course_id: str) -> str:
     """
     Dated events from the course calendar (syllabus + Smart Ingest + manual adds),
     so the TA answers "when is my midterm?" from the same data as the countdown.
     """
-    from routers.calendar import _syllabus_to_cal_events, _load_local, _dedup
-    events = _dedup(_syllabus_to_cal_events(course_id) + _load_local(course_id))
+    from routers.calendar import user_calendar_events
+    events = user_calendar_events(user, course_id)
     dated = sorted(
         (e for e in events if e.get("due_date") and e["due_date"] != "TBD"),
         key=lambda e: e["due_date"],
@@ -103,14 +104,125 @@ def _build_schedule_context(course_id: str) -> str:
     )
 
 
-# ── Event generator ────────────────────────────────────────────────────────
+# ── Uploaded-document awareness ────────────────────────────────────────────
 
-async def _event_generator(request: ChatRequest):
-    # 1. Retrieve RAG context
-    rag_chunks = retrieve_context(request.course_id, request.message, top_k=4)
+_DOC_TYPE_LABELS = {"homework": "homework", "syllabus": "syllabus", "lecture_notes": "lecture notes",
+                    "practice_exam": "practice exam", "worksheet": "worksheet"}
+
+# Questions about the student's own uploads ("what was my last homework about?")
+_HOMEWORK_Q = re.compile(r"\b(home ?work|hw ?\d*|problem ?set|pset|assignment)s?\b", re.IGNORECASE)
+_UPLOAD_Q   = re.compile(r"\b(upload(ed)?|my (latest|recent|last|newest)|most recent|the (file|pdf|document))\b", re.IGNORECASE)
+
+
+def _local_date(iso_ts: str) -> str:
+    """Stored timestamps are UTC; show the student's local calendar date."""
+    try:
+        return datetime.fromisoformat(iso_ts).astimezone().date().isoformat()
+    except ValueError:
+        return iso_ts[:10]
+
+
+def _course_documents(user: User, course_id: str) -> list[dict]:
+    """The caller's uploaded documents for this course, newest first (one entry per file)."""
+    from routers.documents import list_user_documents
+    docs: dict[str, dict] = {}
+    for d in sorted(list_user_documents(user, course_id), key=lambda d: d.get("uploaded_at", "")):
+        docs[d["file_name"]] = d              # later uploads of the same file win
+    return sorted(docs.values(), key=lambda d: d.get("uploaded_at", ""), reverse=True)
+
+
+def _build_documents_context(docs: list[dict]) -> str:
+    if not docs:
+        return ""
+    lines = []
+    for i, d in enumerate(docs[:10]):
+        kind = _DOC_TYPE_LABELS.get(d.get("document_type", ""), d.get("document_type", "document"))
+        when = _local_date(d.get("uploaded_at", ""))
+        newest = " — MOST RECENT upload" if i == 0 else ""
+        lines.append(f"- {d['file_name']} ({kind}, uploaded {when}){newest}")
+    return (
+        "\n\nDocuments the student has uploaded for this course "
+        "(you can see excerpts of them below):\n" + "\n".join(lines)
+        + "\nWhen describing an uploaded document, stick to what the excerpts actually show — "
+        "name the specific problems/methods that appear in them, and never invent grades, "
+        "feedback, or problems that aren't in the excerpts."
+    )
+
+
+def _document_focus_chunks(user_id: str, course_id: str, message: str, docs: list[dict]) -> list[dict]:
+    """
+    For questions about the student's homework/uploads, pick the newest matching
+    file and return excerpts spread across it (similarity search alone misses
+    meta-questions like "what was my most recent homework about?").
+    """
+    if not docs or not (_HOMEWORK_Q.search(message) or _UPLOAD_Q.search(message)):
+        return []
+    target = docs[0]
+    if _HOMEWORK_Q.search(message):
+        target = next((d for d in docs if d.get("document_type") == "homework"), target)
+
+    from services.rag_service import get_document_chunks
+    chunks = get_document_chunks(user_id, course_id, target["file_name"])
+    if not chunks:
+        return []
+    kind  = _DOC_TYPE_LABELS.get(target.get("document_type", ""), "document")
+    label = f"{target['file_name']} — the student's {kind}, uploaded {_local_date(target.get('uploaded_at', ''))}"
+    out: list[dict] = []
+
+    # Outline of every problem heading, so a summary covers the whole assignment
+    # (a few sampled excerpts alone leave the model guessing about the rest)
+    outline = _problem_outline("\n".join(c["text"] for c in chunks))
+    if outline:
+        out.append({"text": "Problems in this document:\n" + outline, "source": target["file_name"],
+                    "label": f"{label} — outline", "score": 1.0})
+
+    # Title/header chunk + evenly spread excerpts for detail
+    n = len(chunks)
+    picks = sorted({0, n // 3, (2 * n) // 3})
+    out += [{"text": chunks[i]["text"], "source": target["file_name"], "label": label, "score": 1.0} for i in picks]
+    return out
+
+
+_PROBLEM_HEAD = re.compile(
+    r"^\s*(?:(?:problem|question|exercise)\s*\d+\b|\d+\.\s*\(\s*\d+\s*(?:pts?|points?)\s*\))",
+    re.IGNORECASE,
+)
+
+
+def _problem_outline(text: str) -> str:
+    """'1. (12 points) Let f be…' style headings with a little following context."""
+    lines, seen, out = text.splitlines(), set(), []
+    for i, line in enumerate(lines):
+        if _PROBLEM_HEAD.match(line):
+            head = re.sub(r"\s+", " ", " ".join(lines[i:i + 2])).strip()[:220]
+            key = head[:40]
+            if key not in seen:          # chunk overlap repeats headings
+                seen.add(key)
+                out.append(f"- {head}")
+    return "\n".join(out[:12])
+
+
+# ── Prompt assembly + streaming ────────────────────────────────────────────
+
+def _prepare_chat(request: ChatRequest, user: User) -> tuple[str, list[dict], list[dict]]:
+    """
+    Build the system prompt before any bytes are streamed, so storage or auth
+    problems surface as proper HTTP errors instead of a truncated stream.
+    Returns (system_prompt, messages, rag_chunks).
+    """
+    course_id = request.course_id
+
+    # 1. Retrieve RAG context — plus whole-document excerpts when the question is
+    #    about the student's own homework / uploads
+    docs        = _course_documents(user, course_id)
+    focus       = _document_focus_chunks(user.id, course_id, request.message, docs)
+    rag_chunks  = focus + [
+        c for c in retrieve_context(user.id, course_id, request.message, top_k=4 if not focus else 2)
+        if not any(f["text"] == c["text"] for f in focus)
+    ]
     rag_context = (
         "\n\n---\n".join(
-            f"[From {c['source']}, relevance {c['score']}]\n{c['text']}"
+            f"[From {c.get('label') or c['source']}, relevance {c['score']}]\n{c['text']}"
             for c in rag_chunks
         )
         if rag_chunks
@@ -118,7 +230,7 @@ async def _event_generator(request: ChatRequest):
     )
 
     # 2. Check for Socratic pivot opportunity
-    unresolved    = _load_unresolved(request.course_id)
+    unresolved    = _load_unresolved(user, course_id)
     overlapping   = _detect_overlap(request.message, unresolved)
     error_context = _build_error_context(unresolved)
 
@@ -133,9 +245,10 @@ async def _event_generator(request: ChatRequest):
 
     # 3. Build system prompt (works for any course_id, including user-added ones)
     system = BASE_SYSTEM_PROMPT.format(
-        course_name    = get_course_name(request.course_id),
-        course_context = get_course_context(request.course_id)
-                         + _build_schedule_context(request.course_id),
+        course_name    = get_course_name(course_id, user.id),
+        course_context = get_course_context(course_id, user.id)
+                         + _build_schedule_context(user, course_id)
+                         + _build_documents_context(docs),
         rag_context    = rag_context,
         error_context  = error_context,
         pivot_block    = pivot_block,
@@ -144,7 +257,10 @@ async def _event_generator(request: ChatRequest):
     # 4. Build message list
     messages = [{"role": m.role, "content": m.content} for m in request.conversation_history]
     messages.append({"role": "user", "content": request.message})
+    return system, messages, rag_chunks
 
+
+async def _event_generator(system: str, messages: list[dict], rag_chunks: list[dict]):
     # 5. Stream tokens
     for chunk in stream_chat(system, messages):
         text = chunk["message"]["content"]
@@ -163,9 +279,11 @@ async def _event_generator(request: ChatRequest):
 
 
 @router.post("/chat")
-async def chat_endpoint(request: ChatRequest):
+async def chat_endpoint(request: ChatRequest, user: User = Depends(current_user)):
+    # Embedding the query and reading storage block, so run them off the event loop
+    system, messages, rag_chunks = await run_in_threadpool(_prepare_chat, request, user)
     return StreamingResponse(
-        _event_generator(request),
+        _event_generator(system, messages, rag_chunks),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

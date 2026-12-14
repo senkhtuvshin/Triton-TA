@@ -1,3 +1,4 @@
+from __future__ import annotations
 BASE_SYSTEM_PROMPT = """You are a friendly, knowledgeable Teaching Assistant (TA) at UC San Diego (UCSD).
 Your student is an 18-year-old freshman in the AI major taking {course_name}.
 
@@ -57,15 +58,15 @@ Only move to their new question after they engage, or if they explicitly ask to 
 
 # ── Dynamic lookup helpers (work for any course_id) ──────────────────────────
 
-def get_course_name(course_id: str) -> str:
+def get_course_name(course_id: str, user_id: str | None = None) -> str:
     """
-    Human-readable name for any course. Checks the built-ins, then the
-    user-managed registry (data/courses.json), then falls back to a prettified slug.
+    Human-readable name for any course. Checks the built-ins, then the given
+    user's own course list, then falls back to a prettified slug.
     """
     if course_id in COURSE_NAMES:
         return COURSE_NAMES[course_id]
-    from routers.courses import _load_registry
-    for c in _load_registry():
+    from routers.courses import _load_courses
+    for c in (_load_courses(user_id) if user_id else []):
         if c.get("id") == course_id:
             code = c.get("code") or course_id.replace("_", " ").upper()
             name = (c.get("name") or "").strip()
@@ -73,7 +74,7 @@ def get_course_name(course_id: str) -> str:
     return course_id.replace("_", " ").upper()
 
 
-def get_course_context(course_id: str) -> str:
+def get_course_context(course_id: str, user_id: str | None = None) -> str:
     """
     Contextual description for the system prompt.
     For user-added courses not in COURSE_CONTEXTS, returns a generic UCSD prompt
@@ -81,7 +82,7 @@ def get_course_context(course_id: str) -> str:
     """
     if course_id in COURSE_CONTEXTS:
         return COURSE_CONTEXTS[course_id]
-    name = get_course_name(course_id)
+    name = get_course_name(course_id, user_id)
     return (
         f"{name} at UC San Diego.\n"
         "Help the student understand the course material thoroughly using the Socratic method.\n"

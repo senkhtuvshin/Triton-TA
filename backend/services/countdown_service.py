@@ -1,34 +1,21 @@
 """
 Midterm Countdown Service.
 
-- Reads syllabi JSON files to find the next upcoming exam.
+- Reads the user's syllabus and calendar JSON files to find the next upcoming exam.
 - Computes days remaining and urgency level.
 - Suggests practice problems by intersecting exam topics with student's weak areas.
 """
 from __future__ import annotations
-import os
-import json
 from datetime import date
+from services.user_storage import course_file, read_json
 
 
-def _data_path(filename: str) -> str:
-    return os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", filename)
+def load_syllabus(user_id: str, course_id: str) -> dict:
+    return read_json(course_file(user_id, "syllabi", course_id), {"events": []})
 
 
-def load_syllabus(course_id: str) -> dict:
-    path = _data_path(f"syllabi/{course_id}_syllabus.json")
-    if not os.path.isfile(path):
-        return {"events": []}
-    with open(path) as f:
-        return json.load(f)
-
-
-def load_homework_errors(course_id: str) -> dict:
-    path = _data_path(f"homework_errors/{course_id}_errors.json")
-    if not os.path.isfile(path):
-        return {"errors": []}
-    with open(path) as f:
-        return json.load(f)
+def load_homework_errors(user_id: str, course_id: str) -> dict:
+    return read_json(course_file(user_id, "homework_errors", course_id), {"errors": []})
 
 
 def _get_urgency(days: int) -> str:
@@ -41,17 +28,12 @@ def _get_urgency(days: int) -> str:
     return "low"
 
 
-def _load_calendar_exams(course_id: str) -> list[dict]:
+def _load_calendar_exams(user_id: str, course_id: str) -> list[dict]:
     """
-    Pull EXAM-type events from the calendar JSON store
-    (data/calendar/{course_id}_events.json) so manually added events
-    are included in the countdown alongside syllabus events.
+    Pull EXAM-type events from the user's local calendar store so manually
+    added events are included in the countdown alongside syllabus events.
     """
-    path = _data_path(f"calendar/{course_id}_events.json")
-    if not os.path.isfile(path):
-        return []
-    with open(path) as f:
-        data = json.load(f)
+    data = read_json(course_file(user_id, "calendar", course_id), {"events": []})
     exams = []
     for ev in data.get("events", []):
         if ev.get("type") != "EXAM":
@@ -71,12 +53,12 @@ def _load_calendar_exams(course_id: str) -> list[dict]:
     return exams
 
 
-def get_next_exam(course_id: str) -> dict | None:
-    syllabus = load_syllabus(course_id)
+def get_next_exam(user_id: str, course_id: str) -> dict | None:
+    syllabus = load_syllabus(user_id, course_id)
     today    = date.today()
 
     # Merge syllabus events with calendar EXAM entries so manual adds show up
-    all_candidates = list(syllabus.get("events", [])) + _load_calendar_exams(course_id)
+    all_candidates = list(syllabus.get("events", [])) + _load_calendar_exams(user_id, course_id)
 
     upcoming = []
     for e in all_candidates:
@@ -106,7 +88,7 @@ def get_next_exam(course_id: str) -> dict | None:
     }
 
 
-def get_suggested_problems(course_id: str) -> list[dict]:
+def get_suggested_problems(user_id: str, course_id: str) -> list[dict]:
     """
     Algorithm:
     1. Get topics on the next exam.
@@ -114,12 +96,12 @@ def get_suggested_problems(course_id: str) -> list[dict]:
     3. Intersect error topics with exam topics → 'high' priority problems.
     4. Supplement with general exam problems.
     """
-    exam_info = get_next_exam(course_id)
+    exam_info = get_next_exam(user_id, course_id)
     if not exam_info:
         return []
 
     exam_topics = set(exam_info["topics_covered"])
-    errors_data = load_homework_errors(course_id)
+    errors_data = load_homework_errors(user_id, course_id)
     weak_topics = {
         e["topic"]
         for e in errors_data.get("errors", [])
