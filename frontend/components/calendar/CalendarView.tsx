@@ -1,8 +1,9 @@
 "use client";
 import { useState, useMemo } from "react";
-import { ChevronLeft, ChevronRight, CheckCircle2, Circle, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Check, Trash2, X } from "lucide-react";
 import type { CalendarEvent, Course } from "@/lib/types";
-import { EVENT_COLORS, EVENT_LABELS } from "@/lib/types";
+import { EVENT_COLORS, EVENT_INK, EVENT_LABELS, formatDueTime } from "@/lib/types";
+import StackedLetters from "@/components/ui/StackedLetters";
 import { courseColor } from "./CourseFilter";
 
 // ── Types ─────────────────────────────────────────────────────────────────
@@ -39,7 +40,8 @@ function addDays(date: Date, n: number): Date {
 }
 
 function toIso(d: Date): string {
-  return d.toISOString().slice(0, 10);
+  // Local calendar date — toISOString() is UTC and flips to tomorrow in the evening
+  return isoDate(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
 const MONTHS = [
@@ -47,6 +49,18 @@ const MONTHS = [
   "July","August","September","October","November","December",
 ];
 const DAY_LABELS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const longDay = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "short", day: "numeric" });
+const shortDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+
+const focusRing =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F4FD1]";
+
+/** Diagonal coral stripes; stronger closer to the exam. */
+function pulseBackground(intensity: number): string | undefined {
+  if (intensity <= 0) return undefined;
+  const a = (0.12 + intensity * 0.3).toFixed(2);
+  return `repeating-linear-gradient(135deg, rgba(242,92,120,${a}) 0 6px, transparent 6px 12px)`;
+}
 
 // ── Study Pulse computation ────────────────────────────────────────────────
 
@@ -76,7 +90,7 @@ function computePulse(
     );
     if (!hasOverlap && unresolved.length < 2) continue;  // show pulse even without direct match if 2+ errors
 
-    const examDate = new Date(exam.due_date);
+    const examDate = new Date(`${exam.due_date}T00:00:00`);   // local midnight, not UTC
     for (let d = 7; d >= 1; d--) {
       const day = addDays(examDate, -d);
       const key = toIso(day);
@@ -88,43 +102,50 @@ function computePulse(
   return pulse;
 }
 
-// ── Event dot ────────────────────────────────────────────────────────────
+function useEventsByDate(events: CalendarEvent[]) {
+  return useMemo(() => {
+    const map = new Map<string, CalendarEvent[]>();
+    for (const ev of events) {
+      if (!ev.due_date || ev.due_date === "TBD") continue;
+      const key = ev.due_date.slice(0, 10);
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(ev);
+    }
+    return map;
+  }, [events]);
+}
 
-function EventPill({
-  event,
-  courses,
-  compact = false,
-}: {
-  event: CalendarEvent;
-  courses: Course[];
-  compact?: boolean;
-}) {
+// ── Event chip ───────────────────────────────────────────────────────────
+
+/** A flat block in the event type's colour, with a small square in the course's colour. */
+function EventChip({ event, courses }: { event: CalendarEvent; courses: Course[] }) {
   const courseIdx = courses.findIndex((c) => c.id === event.course_id);
-  const cColor = courseColor(courseIdx >= 0 ? courseIdx : 0);
-  const typeColor = EVENT_COLORS[event.type] ?? "#888";
-
-  if (compact) {
-    return (
-      <span
-        className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
-        style={{ background: typeColor }}
-        title={event.title}
-      />
-    );
-  }
-
+  const course = courses[courseIdx];
   return (
     <div
-      className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium truncate max-w-full"
-      style={{ background: typeColor + "22", color: typeColor, borderLeft: `2px solid ${typeColor}` }}
+      className={`flex min-w-0 items-center gap-1.5 px-1.5 py-0.5 text-[11px] font-bold leading-tight ${event.completed ? "line-through opacity-50" : ""}`}
+      style={{ background: EVENT_COLORS[event.type] ?? "#8EB1EA", color: EVENT_INK[event.type] ?? "#182B49" }}
+      title={`${course?.code ?? ""} ${event.title}`.trim()}
     >
       <span
-        className="w-1.5 h-1.5 rounded-full shrink-0"
-        style={{ background: cColor }}
-        title={courses.find((c) => c.id === event.course_id)?.code}
+        className="h-2 w-2 shrink-0 outline outline-1 outline-[#182B49]/40"
+        style={{ background: courseColor(courseIdx >= 0 ? courseIdx : 0) }}
+        aria-hidden="true"
       />
       <span className="truncate">{event.title}</span>
     </div>
+  );
+}
+
+function DayNumber({ day, isToday, large = false }: { day: number; isToday: boolean; large?: boolean }) {
+  return (
+    <span
+      className={`grid place-items-center font-bold ${large ? "h-8 min-w-8 px-1 text-base" : "h-6 min-w-6 px-1 text-sm"}
+        ${isToday ? "bg-[#FFCD00] text-[#182B49] outline outline-2 outline-[#182B49]" : "text-[#182B49]/75"}`}
+      style={{ fontFamily: "var(--font-display)" }}
+    >
+      {day}
+    </span>
   );
 }
 
@@ -154,91 +175,62 @@ function MonthGrid({
   // Pad to complete last row
   while (cells.length % 7 !== 0) cells.push(null);
 
-  const eventsByDate = useMemo(() => {
-    const map = new Map<string, CalendarEvent[]>();
-    for (const ev of events) {
-      if (!ev.due_date || ev.due_date === "TBD") continue;
-      const key = ev.due_date.slice(0, 10);
-      if (!map.has(key)) map.set(key, []);
-      map.get(key)!.push(ev);
-    }
-    return map;
-  }, [events]);
+  const eventsByDate = useEventsByDate(events);
 
   return (
-    <div className="flex-1 overflow-auto">
-      {/* Day headers */}
-      <div className="grid grid-cols-7 border-b border-white/10">
-        {DAY_LABELS.map((d) => (
-          <div key={d} className="py-2 text-center text-[11px] text-white/30 uppercase tracking-widest font-medium">
-            {d}
-          </div>
-        ))}
-      </div>
-
-      {/* Cells */}
-      <div className="grid grid-cols-7">
-        {cells.map((day, idx) => {
-          if (day === null) {
-            return <div key={`empty-${idx}`} className="min-h-[80px] border-r border-b border-white/5" />;
-          }
-
-          const iso       = isoDate(year, month, day);
-          const dayEvents = eventsByDate.get(iso) ?? [];
-          const pIntensity = pulse.get(iso) ?? 0;
-          const isToday   = iso === today;
-          const isSelected = iso === selectedDay;
-
-          return (
-            <div
-              key={iso}
-              onClick={() => onSelectDay(iso)}
-              className="min-h-[80px] border-r border-b border-white/5 p-1.5 cursor-pointer hover:bg-white/3 transition-colors relative"
-              style={{
-                background: pIntensity > 0
-                  ? `rgba(239, 68, 68, ${pIntensity * 0.12})`
-                  : isSelected ? "rgba(198,146,20,0.08)" : undefined,
-                outline: isSelected ? "1px solid rgba(198,146,20,0.4)" : undefined,
-              }}
-            >
-              {/* Study pulse glow */}
-              {pIntensity > 0 && (
-                <div
-                  className="absolute inset-0 pointer-events-none"
-                  style={{ boxShadow: `inset 0 0 8px rgba(239,68,68,${pIntensity * 0.25})` }}
-                />
-              )}
-
-              {/* Date number */}
-              <div className="flex items-center justify-between mb-1">
-                <span
-                  className={`text-[11px] font-bold w-5 h-5 flex items-center justify-center rounded-full
-                    ${isToday ? "bg-[#C69214] text-[#0F1D30]" : "text-white/60"}`}
-                >
-                  {day}
-                </span>
-                {pIntensity > 0.5 && (
-                  <span className="text-[9px] text-red-400/60">⚠</span>
-                )}
-              </div>
-
-              {/* Events — show up to 2 pills, rest as dots */}
-              <div className="flex flex-col gap-0.5">
-                {dayEvents.slice(0, 2).map((ev) => (
-                  <EventPill key={ev.id} event={ev} courses={courses} />
-                ))}
-                {dayEvents.length > 2 && (
-                  <div className="flex gap-0.5 items-center pl-0.5">
-                    {dayEvents.slice(2).map((ev) => (
-                      <EventPill key={ev.id} event={ev} courses={courses} compact />
-                    ))}
-                    <span className="text-[9px] text-white/30">+{dayEvents.length - 2}</span>
-                  </div>
-                )}
-              </div>
+    <div className="flex-1 overflow-auto px-5 pb-6 sm:px-10">
+      <div className="min-w-[44rem] border-2 border-[#182B49] bg-white">
+        {/* Day headers */}
+        <div className="grid grid-cols-7 border-b-2 border-[#182B49]">
+          {DAY_LABELS.map((d) => (
+            <div key={d} className="px-2 py-2 text-sm font-bold text-[#182B49]/60">
+              {d}
             </div>
-          );
-        })}
+          ))}
+        </div>
+
+        {/* Cells */}
+        <div className="grid grid-cols-7">
+          {cells.map((day, idx) => {
+            if (day === null) {
+              return <div key={`empty-${idx}`} className="min-h-[96px] border-b border-r border-[#182B49]/10 bg-[#F5F7FC]" />;
+            }
+
+            const iso        = isoDate(year, month, day);
+            const dayEvents  = eventsByDate.get(iso) ?? [];
+            const pIntensity = pulse.get(iso) ?? 0;
+            const isSelected = iso === selectedDay;
+
+            return (
+              <button
+                type="button"
+                key={iso}
+                onClick={() => onSelectDay(iso)}
+                aria-pressed={isSelected}
+                aria-label={`${longDay.format(new Date(year, month, day))}, ${dayEvents.length} event${dayEvents.length === 1 ? "" : "s"}`}
+                className={`group relative flex min-h-[96px] flex-col justify-start border-b border-r border-[#182B49]/10 p-1.5 text-left transition-colors hover:bg-[#EEF3FD] ${focusRing}
+                  ${isSelected ? "z-10 outline outline-[3px] -outline-offset-[3px] outline-[#182B49]" : ""}`}
+                style={{ backgroundImage: pulseBackground(pIntensity) }}
+              >
+                <div className="mb-1 flex items-center justify-between">
+                  <DayNumber day={day} isToday={iso === today} />
+                </div>
+
+                {/* Up to two events as chips, then "+N more" */}
+                <div className="flex flex-col gap-0.5">
+                  {dayEvents.slice(0, 2).map((ev) => (
+                    <EventChip key={ev.id} event={ev} courses={courses} />
+                  ))}
+                  {dayEvents.length > 2 && (
+                    <span className="pl-0.5 text-[11px] font-bold text-[#182B49]/60">
+                      +{dayEvents.length - 2} more
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
@@ -260,59 +252,37 @@ function WeekGrid({
 }) {
   const today = toIso(new Date());
   const days  = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
-
-  const eventsByDate = useMemo(() => {
-    const map = new Map<string, CalendarEvent[]>();
-    for (const ev of events) {
-      if (!ev.due_date || ev.due_date === "TBD") continue;
-      const key = ev.due_date.slice(0, 10);
-      if (!map.has(key)) map.set(key, []);
-      map.get(key)!.push(ev);
-    }
-    return map;
-  }, [events]);
+  const eventsByDate = useEventsByDate(events);
 
   return (
-    <div className="flex-1 overflow-auto">
-      <div className="grid grid-cols-7 gap-px bg-white/5 border-b border-white/10">
+    <div className="flex-1 overflow-auto px-5 pb-6 sm:px-10">
+      <div className="grid min-w-[44rem] grid-cols-7 border-2 border-[#182B49] bg-white">
         {days.map((day) => {
           const iso        = toIso(day);
           const dayEvents  = eventsByDate.get(iso) ?? [];
-          const pIntensity = pulse.get(iso) ?? 0;
-          const isToday    = iso === today;
           const isSelected = iso === selectedDay;
 
           return (
-            <div
+            <button
+              type="button"
               key={iso}
               onClick={() => onSelectDay(iso)}
-              className="bg-[#0F1D30] p-2 min-h-[160px] cursor-pointer hover:bg-white/3 transition-colors"
-              style={{
-                background: pIntensity > 0
-                  ? `rgba(239, 68, 68, ${pIntensity * 0.10})`
-                  : isSelected ? "rgba(198,146,20,0.07)" : "#0F1D30",
-              }}
+              aria-pressed={isSelected}
+              aria-label={`${longDay.format(day)}, ${dayEvents.length} event${dayEvents.length === 1 ? "" : "s"}`}
+              className={`flex min-h-[220px] flex-col justify-start border-r border-[#182B49]/10 p-2 text-left transition-colors last:border-r-0 hover:bg-[#EEF3FD] ${focusRing}
+                ${isSelected ? "outline outline-[3px] -outline-offset-[3px] outline-[#182B49]" : ""}`}
+              style={{ backgroundImage: pulseBackground(pulse.get(iso) ?? 0) }}
             >
-              {/* Day header */}
-              <div className="flex items-center gap-1 mb-2">
-                <span
-                  className={`text-xs font-bold w-6 h-6 flex items-center justify-center rounded-full
-                    ${isToday ? "bg-[#C69214] text-[#0F1D30]" : "text-white/70"}`}
-                >
-                  {day.getDate()}
-                </span>
-                <span className="text-[9px] text-white/30 uppercase">
-                  {DAY_LABELS[day.getDay()]}
-                </span>
+              <div className="mb-2 flex items-center gap-2">
+                <DayNumber day={day.getDate()} isToday={iso === today} large />
+                <span className="text-sm font-bold text-[#182B49]/55">{DAY_LABELS[day.getDay()]}</span>
               </div>
-
-              {/* Events */}
               <div className="flex flex-col gap-1">
                 {dayEvents.map((ev) => (
-                  <EventPill key={ev.id} event={ev} courses={courses} />
+                  <EventChip key={ev.id} event={ev} courses={courses} />
                 ))}
               </div>
-            </div>
+            </button>
           );
         })}
       </div>
@@ -334,67 +304,80 @@ function DayDetail({
   onClose: () => void;
 }) {
   const dayEvents = events.filter((e) => e.due_date?.slice(0, 10) === date);
+  const heading = longDay.format(new Date(`${date}T00:00:00`));
 
   return (
-    <div className="w-72 flex-shrink-0 bg-[#182B49] border-l border-white/10 flex flex-col">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
-        <span className="text-white/70 text-sm font-semibold">{date}</span>
-        <button onClick={onClose} className="text-white/30 hover:text-white/60 text-xs">✕</button>
+    <aside aria-label={`Events on ${heading}`} className="flex w-80 shrink-0 flex-col border-l-2 border-[#182B49] bg-white">
+      <div className="flex items-center justify-between border-b-2 border-[#182B49] px-4 py-3">
+        <h2 className="text-base font-bold" style={{ fontFamily: "var(--font-display)" }}>{heading}</h2>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close day details"
+          className={`grid h-8 w-8 place-items-center text-[#182B49]/60 hover:bg-[#EEF3FD] hover:text-[#182B49] ${focusRing}`}
+        >
+          <X size={16} />
+        </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3 space-y-2">
+      <div className="flex-1 space-y-3 overflow-y-auto p-4">
         {dayEvents.length === 0 && (
-          <p className="text-white/25 text-xs text-center mt-8">No events on this day</p>
+          <p className="text-sm text-[#182B49]/60">Nothing on this day. Use Add event to put something here.</p>
         )}
         {dayEvents.map((ev) => {
-          const tColor = EVENT_COLORS[ev.type] ?? "#888";
           const course = courses.find((c) => c.id === ev.course_id);
+          const time = formatDueTime(ev);
+          const editable = ev.source !== "syllabus";
           return (
             <div
               key={ev.id}
-              className="rounded-lg p-3 border"
-              style={{ borderColor: tColor + "44", background: tColor + "0D" }}
+              className="border-2 border-[#182B49] bg-white"
+              style={{ boxShadow: `4px 4px 0 ${EVENT_COLORS[ev.type] ?? "#8EB1EA"}` }}
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex-1 min-w-0">
-                  <p className="text-white text-xs font-semibold truncate">{ev.title}</p>
-                  <p className="text-[10px] mt-0.5" style={{ color: tColor }}>
-                    {EVENT_LABELS[ev.type]}
-                    {ev.weight > 0 && <span className="text-white/40 ml-1">· {ev.weight}%</span>}
-                  </p>
-                  {course && (
-                    <p className="text-[10px] text-white/30 mt-0.5">{course.code}</p>
-                  )}
-                  {ev.description && (
-                    <p className="text-[10px] text-white/40 mt-1 line-clamp-2">{ev.description}</p>
-                  )}
-                </div>
-                <div className="flex flex-col items-end gap-1.5 shrink-0">
-                  {ev.source !== "syllabus" && (
-                    <>
-                      <button
-                        onClick={() => onToggleComplete(ev.id, !ev.completed)}
-                        className="text-white/30 hover:text-emerald-400 transition-colors"
-                      >
-                        {ev.completed
-                          ? <CheckCircle2 size={14} className="text-emerald-400" />
-                          : <Circle size={14} />}
-                      </button>
-                      <button
-                        onClick={() => onDelete(ev.id)}
-                        className="text-white/20 hover:text-red-400 transition-colors"
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    </>
-                  )}
-                </div>
+              <div
+                className="px-3 py-1 text-xs font-bold"
+                style={{ background: EVENT_COLORS[ev.type] ?? "#8EB1EA", color: EVENT_INK[ev.type] ?? "#182B49" }}
+              >
+                {EVENT_LABELS[ev.type]}
+                {course ? ` in ${course.code}` : ""}
+              </div>
+              <div className="px-3 py-2.5">
+                <p className={`font-bold leading-snug ${ev.completed ? "line-through opacity-60" : ""}`}>{ev.title}</p>
+                <p className="mt-1 text-sm text-[#182B49]/70">
+                  {time ? `Due ${time}` : `Due ${shortDay.format(new Date(`${date}T00:00:00`))}`}
+                  {ev.weight > 0 ? `, ${ev.weight}% of your grade` : ""}
+                </p>
+                {ev.description && (
+                  <p className="mt-1.5 line-clamp-3 text-sm text-[#182B49]/60">{ev.description}</p>
+                )}
+                {editable && (
+                  <div className="mt-3 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onToggleComplete(ev.id, !ev.completed)}
+                      aria-pressed={ev.completed}
+                      className={`flex items-center gap-1.5 border-2 border-[#182B49] px-2.5 py-1 text-sm font-bold transition-colors ${focusRing}
+                        ${ev.completed ? "bg-[#182B49] text-white" : "bg-white text-[#182B49] hover:bg-[#EEF3FD]"}`}
+                    >
+                      <Check size={14} strokeWidth={3} />
+                      {ev.completed ? "Done" : "Mark done"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDelete(ev.id)}
+                      aria-label={`Delete ${ev.title}`}
+                      className={`grid h-[2.125rem] w-[2.125rem] place-items-center border-2 border-transparent text-[#182B49]/50 transition-colors hover:border-[#C8324F] hover:text-[#C8324F] ${focusRing}`}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           );
         })}
       </div>
-    </div>
+    </aside>
   );
 }
 
@@ -446,61 +429,83 @@ export default function CalendarView({
     }
   };
 
+  const goToday = () => {
+    const d = new Date();
+    setYear(d.getFullYear());
+    setMonth(d.getMonth());
+    const ws = new Date(d);
+    ws.setDate(ws.getDate() - ws.getDay());
+    setWeekStart(ws);
+  };
+
   const periodLabel = view === "month"
     ? `${MONTHS[month]} ${year}`
-    : `${toIso(weekStart)} – ${toIso(addDays(weekStart, 6))}`;
+    : `${shortDay.format(weekStart)} to ${shortDay.format(addDays(weekStart, 6))}`;
+
+  const squareBtn = `grid h-10 w-10 place-items-center border-2 border-[#182B49] bg-white transition hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#182B49] ${focusRing}`;
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      {/* Header bar */}
-      <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/10 shrink-0">
-        <div className="flex items-center gap-2">
-          <button onClick={prevPeriod} className="text-white/40 hover:text-white/80 transition-colors p-1">
-            <ChevronLeft size={16} />
-          </button>
-          <span className="text-white/80 text-sm font-semibold min-w-[160px] text-center">
-            {periodLabel}
-          </span>
-          <button onClick={nextPeriod} className="text-white/40 hover:text-white/80 transition-colors p-1">
-            <ChevronRight size={16} />
-          </button>
-        </div>
+    <div className="flex h-full flex-col overflow-hidden">
+      {/* Period heading and controls */}
+      <div className="flex shrink-0 flex-wrap items-end justify-between gap-4 px-5 pb-4 pt-6 sm:px-10">
+        <h2
+          className="text-[clamp(1.75rem,4vw,3rem)] font-bold leading-none tracking-tight"
+          style={{ fontFamily: "var(--font-display)" }}
+          aria-live="polite"
+        >
+          <StackedLetters text={periodLabel} />
+        </h2>
 
-        {/* Month / Week toggle */}
-        <div className="flex rounded-lg overflow-hidden border border-white/10">
-          {(["month", "week"] as ViewMode[]).map((v) => (
-            <button
-              key={v}
-              onClick={() => setView(v)}
-              className="px-3 py-1.5 text-[11px] uppercase tracking-wider font-medium transition-colors"
-              style={{
-                background: view === v ? "rgba(198,146,20,0.15)" : "transparent",
-                color:       view === v ? "#E8B84B" : "rgba(255,255,255,0.3)",
-              }}
-            >
-              {v}
-            </button>
-          ))}
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={prevPeriod} aria-label={view === "month" ? "Previous month" : "Previous week"} className={squareBtn}>
+            <ChevronLeft size={18} strokeWidth={2.5} />
+          </button>
+          <button
+            type="button"
+            onClick={goToday}
+            className={`h-10 border-2 border-[#182B49] bg-white px-3 text-sm font-bold transition hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#182B49] ${focusRing}`}
+          >
+            Today
+          </button>
+          <button type="button" onClick={nextPeriod} aria-label={view === "month" ? "Next month" : "Next week"} className={squareBtn}>
+            <ChevronRight size={18} strokeWidth={2.5} />
+          </button>
+
+          {/* Month / Week */}
+          <div className="ml-2 flex border-2 border-[#182B49]" role="group" aria-label="Calendar view">
+            {(["month", "week"] as ViewMode[]).map((v) => (
+              <button
+                type="button"
+                key={v}
+                onClick={() => setView(v)}
+                aria-pressed={view === v}
+                className={`h-9 px-3 text-sm font-bold capitalize transition-colors ${focusRing}
+                  ${view === v ? "bg-[#FFCD00] text-[#182B49]" : "bg-white text-[#182B49]/60 hover:text-[#182B49]"}`}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
       {/* Legend */}
-      <div className="flex items-center gap-3 px-4 py-1.5 border-b border-white/5 shrink-0 flex-wrap">
-        {(Object.entries(EVENT_COLORS) as [string, string][]).map(([type, color]) => (
-          <span key={type} className="flex items-center gap-1 text-[10px] text-white/40">
-            <span className="w-2 h-2 rounded-full" style={{ background: color }} />
-            {EVENT_LABELS[type as keyof typeof EVENT_LABELS]}
+      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-5 pb-4 text-sm sm:px-10">
+        {(Object.entries(EVENT_COLORS) as [keyof typeof EVENT_LABELS, string][]).map(([type, color]) => (
+          <span key={type} className="flex items-center gap-1.5 text-[#182B49]/75">
+            <span className="h-3 w-3 outline outline-1 outline-[#182B49]/40" style={{ background: color }} />
+            {EVENT_LABELS[type]}
           </span>
         ))}
-        <span className="flex items-center gap-1 text-[10px] text-red-400/60 ml-2">
-          <span className="w-2 h-2 rounded bg-red-500/30" />
-          Study Pulse
+        <span className="flex items-center gap-1.5 text-[#182B49]/75">
+          <span className="h-3 w-5 outline outline-1 outline-[#182B49]/40" style={{ backgroundImage: pulseBackground(0.8) }} />
+          Study pulse: the week before an exam you still have open mistakes for
         </span>
       </div>
 
       {/* Calendar + optional day detail */}
       <div className="flex flex-1 overflow-hidden">
-        <div className="flex-1 flex flex-col overflow-hidden">
+        <div className="flex flex-1 flex-col overflow-hidden">
           {view === "month" ? (
             <MonthGrid
               year={year} month={month}
@@ -516,7 +521,6 @@ export default function CalendarView({
           )}
         </div>
 
-        {/* Day detail panel */}
         {selected && (
           <DayDetail
             date={selected}

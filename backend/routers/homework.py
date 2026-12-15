@@ -5,21 +5,24 @@ PATCH  /api/homework-errors/{course_id}                        — Mark resolved
 PATCH  /api/homework-errors/{course_id}/{error_id}/status      — Update 3-state status
 POST   /api/homework-errors/{course_id}/{error_id}/deep-dive   — Generate recovery plan
 GET    /api/homework-errors/{course_id}/briefing               — Daily Triton briefing
+
+Every route reads and writes only the verified caller's errors.
 """
 from __future__ import annotations
-import os
-import json
 import uuid
 from datetime import datetime, timezone, timedelta
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from models.schemas import (
-    HomeworkError, HomeworkErrorsResponse, ResolveErrorRequest,
-    UpdateStatusRequest, DeepDiveResponse, BriefingResponse,
+    HomeworkError, HomeworkErrorCreate, HomeworkErrorsResponse, ResolveErrorRequest,
+    UpdateStatusRequest, DeepDiveResponse, BriefingResponse, topic_key,
 )
 from services.rag_service import retrieve_context
 from services.llm_service import generate_deep_dive, generate_briefing
 from services.countdown_service import get_next_exam
 from models.prompts import get_course_name as _get_course_name
+from services.auth import User, current_user
+from services import supabase_service
+from services.user_storage import course_file, read_json, write_json, validate_course_id
 
 router = APIRouter()
 
@@ -27,28 +30,13 @@ router = APIRouter()
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
-def _user_id(request: Request) -> str:
-    return request.headers.get("X-User-ID", "local")
+def _load_errors(user_id: str, course_id: str) -> dict:
+    return read_json(course_file(user_id, "homework_errors", course_id),
+                     {"course_id": course_id, "errors": []})
 
 
-def _errors_path(course_id: str) -> str:
-    return os.path.join(
-        os.path.dirname(os.path.dirname(__file__)),
-        "data", "homework_errors", f"{course_id}_errors.json"
-    )
-
-
-def _load_errors(course_id: str) -> dict:
-    path = _errors_path(course_id)
-    if not os.path.isfile(path):
-        return {"course_id": course_id, "errors": []}
-    with open(path) as f:
-        return json.load(f)
-
-
-def _save_errors(course_id: str, data: dict):
-    with open(_errors_path(course_id), "w") as f:
-        json.dump(data, f, indent=2, default=str)
+def _save_errors(user_id: str, course_id: str, data: dict):
+    write_json(course_file(user_id, "homework_errors", course_id), data)
 
 
 def _hydrate(raw: dict) -> dict:
@@ -58,23 +46,40 @@ def _hydrate(raw: dict) -> dict:
     return raw
 
 
-def _load_errors_for_user(user_id: str, course_id: str) -> list[dict]:
-    """Load errors from Supabase if configured, else local JSON."""
-    from services.supabase_service import get_errors, is_configured
-    if is_configured() and user_id != "local":
-        rows = get_errors(user_id, course_id)
-        if rows is not None:
-            return [_hydrate(r) for r in rows]
-    data = _load_errors(course_id)
+def load_errors_for_user(user: User, course_id: str) -> list[dict]:
+    """The caller's errors for a course, from Supabase if configured, else local JSON."""
+    validate_course_id(course_id)
+    if supabase_service.use_supabase(user):
+        rows = supabase_service.get_errors(user.id, course_id)
+        if rows is None:
+            raise HTTPException(status_code=503, detail="Error storage is unavailable.")
+        return [_hydrate(r) for r in rows]
+    data = _load_errors(user.id, course_id)
     return [_hydrate(e) for e in data.get("errors", [])]
+
+
+def _update_error(user: User, course_id: str, error_id: str, updates: dict) -> HomeworkError:
+    validate_course_id(course_id)
+    if supabase_service.use_supabase(user):
+        row = supabase_service.update_error(user.id, error_id, updates)
+        if row:
+            return HomeworkError(**_hydrate(row))
+        raise HTTPException(status_code=404, detail=f"Error {error_id} not found")
+
+    data = _load_errors(user.id, course_id)
+    for err in data["errors"]:
+        if err["id"] == error_id:
+            err.update(updates)
+            _save_errors(user.id, course_id, data)
+            return HomeworkError(**_hydrate(err))
+    raise HTTPException(status_code=404, detail=f"Error {error_id} not found")
 
 
 # ── Endpoints ──────────────────────────────────────────────────────────────────
 
 @router.get("/homework-errors/{course_id}/briefing", response_model=BriefingResponse)
-async def get_briefing(course_id: str, request: Request):
-    user_id = _user_id(request)
-    errors = _load_errors_for_user(user_id, course_id)
+async def get_briefing(course_id: str, user: User = Depends(current_user)):
+    errors = load_errors_for_user(user, course_id)
     now    = datetime.now(timezone.utc)
     cutoff = now - timedelta(hours=24)
 
@@ -90,9 +95,9 @@ async def get_briefing(course_id: str, request: Request):
                 except ValueError:
                     stale.append(e)
 
-    stale_topics = list({e["topic"].replace("_", " ") for e in stale})
+    stale_topics = list({k for e in stale if (k := topic_key(e.get("topic")))})
 
-    next_exam  = get_next_exam(course_id)
+    next_exam  = get_next_exam(user.id, course_id)
     exam_title = next_exam["exam_title"]     if next_exam else None
     days_until = next_exam["days_remaining"] if next_exam else None
 
@@ -103,14 +108,14 @@ async def get_briefing(course_id: str, request: Request):
     is_new_course = len(errors) == 0
 
     if is_new_course:
-        course_display = _get_course_name(course_id)
+        course_display = _get_course_name(course_id, user.id)
         greeting = (
             f"Welcome to {course_display}! Upload your syllabus to populate the calendar, "
             f"then head to Chat with TA whenever you hit your first tricky problem."
         )
     else:
         greeting = generate_briefing(
-            course_name     = _get_course_name(course_id),
+            course_name     = _get_course_name(course_id, user.id),
             stale_topics    = stale_topics,
             next_exam_title = exam_title,
             days_until_exam = days_until,
@@ -129,32 +134,30 @@ async def get_briefing(course_id: str, request: Request):
 
 
 @router.get("/homework-errors/{course_id}", response_model=HomeworkErrorsResponse)
-async def get_errors(course_id: str, request: Request):
-    user_id = _user_id(request)
-    errors  = _load_errors_for_user(user_id, course_id)
+async def get_errors(course_id: str, user: User = Depends(current_user)):
+    errors  = load_errors_for_user(user, course_id)
     models  = [HomeworkError(**e) for e in errors]
     unresolved = sum(1 for e in models if e.status == "unresolved")
     return HomeworkErrorsResponse(course_id=course_id, errors=models, total_unresolved=unresolved)
 
 
 @router.post("/homework-errors/{course_id}", response_model=HomeworkError)
-async def log_error(course_id: str, error: HomeworkError, request: Request):
-    user_id = _user_id(request)
+async def log_error(course_id: str, error: HomeworkErrorCreate, user: User = Depends(current_user)):
+    validate_course_id(course_id)
     error.id          = error.id or f"err_{uuid.uuid4().hex[:8]}"
     error.recorded_at = error.recorded_at or datetime.now(timezone.utc)
     error.status      = "unresolved"
     error.resolved    = False
 
-    from services.supabase_service import add_error, is_configured
-    if is_configured() and user_id != "local":
-        row = add_error(user_id, course_id, error.model_dump())
-        if row:
-            return HomeworkError(**_hydrate(row))
+    if supabase_service.use_supabase(user):
+        row = supabase_service.add_error(user.id, course_id, error.model_dump())
+        if not row:
+            raise HTTPException(status_code=503, detail="Error storage is unavailable.")
+        return HomeworkError(**_hydrate(row))
 
-    # JSON fallback
-    data = _load_errors(course_id)
+    data = _load_errors(user.id, course_id)
     data["errors"].append(error.model_dump())
-    _save_errors(course_id, data)
+    _save_errors(user.id, course_id, data)
     return error
 
 
@@ -162,24 +165,10 @@ async def log_error(course_id: str, error: HomeworkError, request: Request):
 async def resolve_error_legacy(
     course_id: str,
     payload: ResolveErrorRequest,
-    request: Request,
+    user: User = Depends(current_user),
 ):
-    user_id = _user_id(request)
     updates = {"resolved": payload.resolved, "status": "mastered" if payload.resolved else "unresolved"}
-
-    from services.supabase_service import update_error, is_configured
-    if is_configured() and user_id != "local":
-        row = update_error(user_id, payload.error_id, updates)
-        if row:
-            return HomeworkError(**_hydrate(row))
-
-    data = _load_errors(course_id)
-    for err in data["errors"]:
-        if err["id"] == payload.error_id:
-            err.update(updates)
-            _save_errors(course_id, data)
-            return HomeworkError(**_hydrate(err))
-    raise HTTPException(status_code=404, detail=f"Error {payload.error_id} not found")
+    return _update_error(user, course_id, payload.error_id, updates)
 
 
 @router.patch("/homework-errors/{course_id}/{error_id}/status", response_model=HomeworkError)
@@ -187,36 +176,21 @@ async def update_status(
     course_id: str,
     error_id: str,
     payload: UpdateStatusRequest,
-    request: Request,
+    user: User = Depends(current_user),
 ):
-    user_id = _user_id(request)
     updates = {"status": payload.status, "resolved": payload.status == "mastered"}
-
-    from services.supabase_service import update_error, is_configured
-    if is_configured() and user_id != "local":
-        row = update_error(user_id, error_id, updates)
-        if row:
-            return HomeworkError(**_hydrate(row))
-
-    data = _load_errors(course_id)
-    for err in data["errors"]:
-        if err["id"] == error_id:
-            err.update(updates)
-            _save_errors(course_id, data)
-            return HomeworkError(**_hydrate(err))
-    raise HTTPException(status_code=404, detail=f"Error {error_id} not found")
+    return _update_error(user, course_id, error_id, updates)
 
 
 @router.post("/homework-errors/{course_id}/{error_id}/deep-dive", response_model=DeepDiveResponse)
-async def deep_dive(course_id: str, error_id: str, request: Request):
-    user_id = _user_id(request)
-    errors  = _load_errors_for_user(user_id, course_id)
+async def deep_dive(course_id: str, error_id: str, user: User = Depends(current_user)):
+    errors  = load_errors_for_user(user, course_id)
     target  = next((e for e in errors if e.get("id") == error_id), None)
     if not target:
         raise HTTPException(status_code=404, detail=f"Error {error_id} not found")
 
     query = f"{target.get('topic','')} {target.get('subtopic','')} {target.get('description','')}".strip()
-    rag_chunks  = retrieve_context(course_id, query, top_k=4)
+    rag_chunks  = retrieve_context(user.id, course_id, query, top_k=4)
     rag_context = "\n\n---\n\n".join(
         f"[Source: {c['source']}]\n{c['text']}" for c in rag_chunks
     ) if rag_chunks else ""

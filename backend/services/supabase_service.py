@@ -5,10 +5,19 @@ All public functions return None / [] / 0 when Supabase is unconfigured so
 callers can fall back to local JSON storage.
 """
 from __future__ import annotations
+import logging
 import os
 from collections import Counter
 
+from models.schemas import topic_key
+
+log = logging.getLogger(__name__)
+
 _client_cache = None
+
+
+class SupabaseConfigError(RuntimeError):
+    """Raised at startup when Supabase storage is configured but unusable."""
 
 
 def _client():
@@ -27,8 +36,41 @@ def _client():
     return _client_cache
 
 
+def check_storage_config() -> None:
+    """
+    Called at startup. If a service key is set, Supabase storage must actually
+    work; otherwise the app would silently store data in local files instead.
+    The key itself is never included in the message.
+    """
+    url = os.getenv("SUPABASE_URL", "").strip()
+    key = os.getenv("SUPABASE_SERVICE_KEY", "").strip()
+    if not key:
+        return
+    if not url:
+        raise SupabaseConfigError("SUPABASE_SERVICE_KEY is set but SUPABASE_URL is not.")
+    try:
+        from supabase import create_client
+        create_client(url, key)
+    except Exception as exc:
+        hint = ""
+        if key.startswith("sb_secret_"):
+            hint = (" The installed supabase-py client only accepts JWT-format keys; use the project's "
+                    "legacy service_role key (API Keys → Legacy API keys) or upgrade supabase-py.")
+        raise SupabaseConfigError(f"Supabase storage is configured but unusable: {exc}.{hint}") from None
+
+
 def is_configured() -> bool:
     return _client() is not None
+
+
+def use_supabase(user) -> bool:
+    """
+    Supabase storage is used for verified users when configured. The dev-bypass
+    user ("local-dev") always uses local files: it is not a real Supabase user.
+    Every query below filters on the verified user_id, because the service key
+    bypasses row-level security.
+    """
+    return is_configured() and not getattr(user, "is_dev_bypass", False)
 
 
 # ── Homework Errors ────────────────────────────────────────────────────────────
@@ -82,24 +124,28 @@ def update_error(user_id: str, error_id: str, updates: dict) -> dict | None:
         return None
 
 
-def get_trending_topics(course_id: str, limit: int = 5) -> list[dict]:
+def get_topic_counts(user_id: str, course_id: str, limit: int = 5) -> list[dict] | None:
     """
-    Aggregate unresolved errors across ALL users for a course.
-    Returns [{"topic": str, "count": int}, ...] sorted by count desc.
+    The caller's OWN unresolved errors for a course, counted by topic.
+    Returns [{"topic": str, "count": int}, ...] sorted by count desc, or None on failure.
+    (Topics used to be pooled across all users; topic names are free text users
+    type, so they are no longer shared. See README "Trending topics".)
     """
     c = _client()
     if not c:
-        return []
+        return None
     try:
         res = c.table("homework_errors") \
             .select("topic") \
+            .eq("user_id", user_id) \
             .eq("course_id", course_id) \
             .eq("status", "unresolved") \
             .execute()
-        counts = Counter(row["topic"].replace("_", " ") for row in (res.data or []) if row.get("topic"))
+        # Normalize on read too: legacy rows may hold e.g. "\tRecursion".
+        counts = Counter(k for row in (res.data or []) if (k := topic_key(row.get("topic"))))
         return [{"topic": t, "count": n} for t, n in counts.most_common(limit)]
     except Exception:
-        return []
+        return None
 
 
 # ── Documents Registry ─────────────────────────────────────────────────────────
@@ -154,6 +200,45 @@ def add_assignments(user_id: str, events: list[dict]) -> list[dict] | None:
         return None
 
 
+def upsert_external_assignments(user_id: str, course_id: str, records: list[dict],
+                                changes) -> dict | None:
+    """
+    Create or update this user's events in one course, matched by external_id
+    (see services/canvas_import.py). Only this user's rows in this course are
+    read or changed. Returns {"created", "updated", "unchanged", "events"},
+    or None if storage failed (the error is logged, never swallowed silently).
+    """
+    c = _client()
+    if not c:
+        return None
+    try:
+        rows = c.table("assignments").select("*").eq("user_id", user_id).eq("course_id", course_id).execute().data or []
+        existing = {r["external_id"]: r for r in rows if r.get("external_id")}
+        created, updated, unchanged, events, inserts = 0, 0, 0, [], []
+        for rec in records:
+            old = existing.get(rec["external_id"])
+            if old is None:
+                inserts.append({**rec, "user_id": user_id})
+                continue
+            diff = changes(old, rec)
+            if not diff:
+                unchanged += 1
+                events.append(old)
+                continue
+            res = (c.table("assignments").update(diff)
+                   .eq("id", old["id"]).eq("user_id", user_id).eq("course_id", course_id).execute())
+            updated += 1
+            events.extend(res.data or [])
+        if inserts:
+            res = c.table("assignments").insert(inserts).execute()
+            created = len(res.data or [])
+            events.extend(res.data or [])
+        return {"created": created, "updated": updated, "unchanged": unchanged, "events": events}
+    except Exception as exc:
+        log.warning("Supabase assignment import failed: %s", exc)
+        return None
+
+
 def update_assignment(user_id: str, event_id: str, updates: dict) -> dict | None:
     c = _client()
     if not c:
@@ -176,12 +261,12 @@ def delete_assignment(user_id: str, event_id: str) -> bool:
     if not c:
         return False
     try:
-        c.table("assignments") \
+        res = c.table("assignments") \
             .delete() \
             .eq("id", event_id) \
             .eq("user_id", user_id) \
             .execute()
-        return True
+        return bool(res.data)          # False when no row matched this user + id
     except Exception:
         return False
 
@@ -199,3 +284,18 @@ def add_document(user_id: str, doc: dict) -> dict | None:
         return res.data[0] if res.data else None
     except Exception:
         return None
+
+
+def delete_documents(user_id: str, course_id: str, file_name: str | None = None) -> bool:
+    """Remove this user's registry rows for a course (optionally one file)."""
+    c = _client()
+    if not c:
+        return False
+    try:
+        q = c.table("documents_registry").delete().eq("user_id", user_id).eq("course_id", course_id)
+        if file_name is not None:
+            q = q.eq("file_name", file_name)
+        q.execute()
+        return True
+    except Exception:
+        return False

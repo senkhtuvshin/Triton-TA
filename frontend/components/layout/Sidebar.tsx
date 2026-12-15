@@ -1,11 +1,11 @@
 "use client";
-import { usePathname, useRouter } from "next/navigation";
-import { Home, MessageCircle, FileUp, BarChart2, CalendarDays, type LucideIcon } from "lucide-react";
+import { X } from "lucide-react";
 import type { Course } from "@/lib/types";
 import CourseSelector from "@/components/sidebar/CourseSelector";
 import CountdownWidget from "@/components/sidebar/CountdownWidget";
-import GradientPillButton from "@/components/ui/gradient-pill-button";
 import UserMenu from "@/components/layout/UserMenu";
+import Logo from "@/components/brand/Logo";
+import PageTiles from "@/components/layout/PageTiles";
 
 interface SidebarProps {
   courses: Course[];
@@ -14,15 +14,12 @@ interface SidebarProps {
   onAddCourse: (code: string, name: string) => void;
   onRemoveCourse: (id: string) => void;
   onProblemClick: (problem: string, source: string) => void;
+  /** Close the drawer (after navigating, or from the close button). */
+  onClose: () => void;
 }
 
-const NAV_LINKS: { href: string; label: string; Icon: LucideIcon }[] = [
-  { href: "/home",     label: "Home",         Icon: Home          },
-  { href: "/chat",     label: "Chat with TA", Icon: MessageCircle },
-  { href: "/upload",   label: "Upload PDFs",  Icon: FileUp        },
-  { href: "/progress", label: "My Progress",  Icon: BarChart2     },
-  { href: "/calendar", label: "Calendar",     Icon: CalendarDays  },
-];
+const focusRing =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F4FD1]";
 
 export default function Sidebar({
   courses,
@@ -31,49 +28,45 @@ export default function Sidebar({
   onAddCourse,
   onRemoveCourse,
   onProblemClick,
+  onClose,
 }: SidebarProps) {
-  const pathname = usePathname();
-  const router   = useRouter();
-
   return (
-    <aside className="w-64 flex-shrink-0 bg-ucsd-navy flex flex-col h-full overflow-y-auto">
-      <div className="pt-4 pb-2">
+    <div
+      className="flex h-full w-[21rem] max-w-[100vw] flex-col overflow-y-auto border-r-2 border-[#182B49] bg-[var(--page)] text-[#182B49]"
+      style={{ fontFamily: "var(--font-reading), system-ui, sans-serif" }}
+    >
+      {/* Logo + close */}
+      <div className="flex items-center justify-between px-4 pb-4 pt-5">
+        <Logo size={34} />
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close menu"
+          className={`grid h-9 w-9 place-items-center border-2 border-transparent text-[#182B49]/60 hover:border-[#182B49] hover:text-[#182B49] ${focusRing}`}
+        >
+          <X size={18} strokeWidth={2.5} />
+        </button>
+      </div>
+
+      {/* Pages as landmark tiles */}
+      <PageTiles wideFirst onNavigate={onClose} className="px-4" />
+
+      <div className="mt-6">
         <CourseSelector
           courses={courses}
           selected={courseId}
           onChange={onCourseChange}
           onAdd={onAddCourse}
           onRemove={onRemoveCourse}
+          onNavigate={onClose}
         />
       </div>
 
-      {/* Navigation */}
-      <div className="px-3 mb-4">
-        <p className="text-white/40 text-xs uppercase tracking-widest mb-3 px-1">Navigate</p>
-        <div className="flex flex-col gap-2 items-start">
-          {NAV_LINKS.map(({ href, label, Icon }) => (
-            <GradientPillButton
-              key={href}
-              icon={<Icon size={18} />}
-              label={label}
-              active={pathname === href}
-              onClick={() => router.push(href)}
-            />
-          ))}
-        </div>
-      </div>
-
-      {/* Divider */}
-      <div className="mx-3 border-t border-white/10 mb-4" />
-
-      {/* Countdown + practice problems */}
       <CountdownWidget courseId={courseId} onProblemClick={onProblemClick} />
 
-      {/* Footer */}
-      <div className="mt-auto px-3 pb-4 space-y-2">
+      <div className="mt-auto border-t-2 border-[#182B49] px-4 py-3">
         <UserMenu />
-        <p className="text-white/15 text-[10px] text-center tracking-wide">UCSD Course Agent</p>
       </div>
-    </aside>
+    </div>
   );
 }

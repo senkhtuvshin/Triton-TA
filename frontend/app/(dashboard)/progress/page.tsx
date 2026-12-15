@@ -1,107 +1,73 @@
 "use client";
-import { useState, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Plus } from "lucide-react";
 import { useCourse } from "@/lib/CourseContext";
-import { COURSE_NAMES, STATUS_CYCLE, STATUS_LABELS } from "@/lib/types";
+import { STATUS_LABELS } from "@/lib/types";
 import type { HomeworkError, ErrorStatus, DeepDiveResponse } from "@/lib/types";
-import {
-  getHomeworkErrors,
-  logHomeworkError,
-  updateErrorStatus,
-  getDeepDive,
-} from "@/lib/api";
-import { cn } from "@/lib/utils";
-import { Sparkles, ChevronDown, ChevronUp, BookOpen, Zap, FileSearch, ImagePlus, X } from "lucide-react";
+import { getHomeworkErrors, logHomeworkError, updateErrorStatus, getDeepDive } from "@/lib/api";
+import StackedLetters from "@/components/ui/StackedLetters";
+import MascotSays from "@/components/brand/MascotSays";
+import { WarrenBear } from "@/components/brand/Landmarks";
+import { warrenBearLine } from "@/lib/warrenBear";
+import PixelScene from "@/components/brand/PixelScene";
+import { GROVE_SCENE } from "@/components/brand/scenes";
 
-// ── Status badge config ──────────────────────────────────────────────────
+// ── Shared styling ───────────────────────────────────────────────────────
 
-const STATUS_STYLE: Record<ErrorStatus, string> = {
-  unresolved: "bg-red-900/30 text-red-400 border-red-700/40",
-  reviewing:  "bg-[#C69214]/15 text-[#E8B84B] border-[#C69214]/30",
-  mastered:   "bg-green-900/30 text-green-400 border-green-700/40",
+const focusRing =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F4FD1]";
+const displayFont = { fontFamily: "var(--font-display)" };
+
+/** Status colours: coral to clear, gold in review, sea glass when mastered. */
+const STATUS_COLOUR: Record<ErrorStatus, string> = {
+  unresolved: "#F25C78",
+  reviewing:  "#FFCD00",
+  mastered:   "#7EC8B8",
 };
+const STATUS_ORDER: ErrorStatus[] = ["unresolved", "reviewing", "mastered"];
 
-const STATUS_NEXT_LABEL: Record<ErrorStatus, string> = {
-  unresolved: "Start Reviewing →",
-  reviewing:  "Mark Mastered ✓",
-  mastered:   "Reset",
-};
+function prettyTopic(topic: string): string {
+  return topic.replace(/_/g, " ");
+}
 
-// ── Deep-Dive Panel ──────────────────────────────────────────────────────
-
-function DeepDivePanel({
-  plan,
-  loading,
-  error,
-}: {
-  plan: DeepDiveResponse | null;
-  loading: boolean;
-  error: string | null;
-}) {
-  if (loading) {
-    return (
-      <div className="mt-3 rounded-xl border border-[#C69214]/20 bg-[#C69214]/5 p-4 space-y-2 animate-pulse">
-        <div className="h-3 w-32 bg-white/10 rounded" />
-        <div className="h-3 w-full bg-white/10 rounded" />
-        <div className="h-3 w-4/5 bg-white/10 rounded" />
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="mt-3 rounded-xl border border-red-700/30 bg-red-900/20 p-3 text-xs text-red-400">
-        {error}
-      </div>
-    );
-  }
-
-  if (!plan) return null;
-
-  const steps = [
-    {
-      icon: <BookOpen size={14} />,
-      label: "Concept Refresher",
-      color: "text-[#E8B84B]",
-      border: "border-[#C69214]/25",
-      bg: "bg-[#C69214]/8",
-      content: plan.refresher,
-    },
-    {
-      icon: <Zap size={14} />,
-      label: "Try This Problem",
-      color: "text-blue-400",
-      border: "border-blue-700/25",
-      bg: "bg-blue-900/15",
-      content: plan.simplified_problem,
-    },
-    {
-      icon: <FileSearch size={14} />,
-      label: "Review This Section",
-      color: "text-purple-400",
-      border: "border-purple-700/25",
-      bg: "bg-purple-900/15",
-      content: plan.pdf_pointer,
-    },
-  ];
-
+function Loading({ label }: { label: string }) {
   return (
-    <div className="mt-3 space-y-2">
-      {steps.map((step, i) => (
-        <div key={i} className={cn("rounded-xl border p-3", step.border, step.bg)}>
-          <div className={cn("flex items-center gap-1.5 mb-1 font-semibold text-xs uppercase tracking-wider", step.color)}>
-            {step.icon}
-            <span>Step {i + 1} — {step.label}</span>
-          </div>
-          <p className="text-xs text-white/70 leading-relaxed">{step.content}</p>
-        </div>
-      ))}
+    <div className="flex items-center gap-1.5 py-2" aria-label={label}>
+      <span className="h-2.5 w-2.5 animate-bounce bg-[#182B49] [animation-delay:0ms]" />
+      <span className="h-2.5 w-2.5 animate-bounce bg-[#1F4FD1] [animation-delay:150ms]" />
+      <span className="h-2.5 w-2.5 animate-bounce bg-[#FFCD00] [animation-delay:300ms]" />
     </div>
   );
 }
 
-// ── Error Card ───────────────────────────────────────────────────────────
+// ── Recovery plan (3 steps, so numbering is real) ────────────────────────
 
-function ErrorCard({
+function RecoveryPlan({ plan }: { plan: DeepDiveResponse }) {
+  const steps = [
+    { label: "Refresh the concept", content: plan.refresher },
+    { label: "Try this problem", content: plan.simplified_problem },
+    { label: "Re-read this part of your notes", content: plan.pdf_pointer },
+  ];
+  return (
+    <ol className="mt-4 space-y-3">
+      {steps.map((step, i) => (
+        <li key={step.label} className="grid grid-cols-[2rem_1fr] gap-3">
+          <span className="grid h-8 w-8 place-items-center bg-[#182B49] text-sm font-bold text-white" style={displayFont}>
+            {i + 1}
+          </span>
+          <div>
+            <p className="font-bold">{step.label}</p>
+            <p className="mt-0.5 leading-relaxed text-[#182B49]/80">{step.content}</p>
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+// ── The selected mistake ─────────────────────────────────────────────────
+
+function MistakeDetail({
   err,
   courseId,
   onStatusChange,
@@ -110,322 +76,360 @@ function ErrorCard({
   courseId: string;
   onStatusChange: (updated: HomeworkError) => void;
 }) {
-  const [statusLoading, setStatusLoading] = useState(false);
-  const [diveOpen,      setDiveOpen]      = useState(false);
-  const [diveLoading,   setDiveLoading]   = useState(false);
-  const [diveError,     setDiveError]     = useState<string | null>(null);
-  const [divePlan,      setDivePlan]      = useState<DeepDiveResponse | null>(null);
+  const [statusSaving, setStatusSaving] = useState<ErrorStatus | null>(null);
+  const [plan,         setPlan]         = useState<DeepDiveResponse | null>(null);
+  const [planLoading,  setPlanLoading]  = useState(false);
+  const [planError,    setPlanError]    = useState<string | null>(null);
 
-  const handleStatusCycle = async () => {
-    if (!err.id) return;
-    setStatusLoading(true);
+  // A different mistake was picked: forget the previous one's plan.
+  useEffect(() => {
+    setPlan(null);
+    setPlanError(null);
+    setPlanLoading(false);
+  }, [err.id]);
+
+  const setStatus = async (status: ErrorStatus) => {
+    if (!err.id || status === err.status) return;
+    setStatusSaving(status);
     try {
-      const next = STATUS_CYCLE[err.status];
-      const updated = await updateErrorStatus(courseId as "math20c" | "cse12", err.id, next);
-      onStatusChange(updated);
+      onStatusChange(await updateErrorStatus(courseId, err.id, status));
     } catch (e) {
       console.error(e);
     } finally {
-      setStatusLoading(false);
+      setStatusSaving(null);
     }
   };
 
-  const handleDeepDive = async () => {
+  const makePlan = async () => {
     if (!err.id) return;
-    if (diveOpen && divePlan) { setDiveOpen(false); return; }
-    setDiveOpen(true);
-    if (divePlan) return; // already loaded
-    setDiveLoading(true);
-    setDiveError(null);
+    setPlanLoading(true);
+    setPlanError(null);
     try {
-      const plan = await getDeepDive(courseId as "math20c" | "cse12", err.id);
-      setDivePlan(plan);
+      setPlan(await getDeepDive(courseId, err.id));
     } catch (e) {
-      setDiveError(e instanceof Error ? e.message : "Deep-dive failed. Is Ollama running?");
+      setPlanError(
+        e instanceof Error
+          ? `The recovery plan didn't load: ${e.message}. Check that Ollama is running, then try again.`
+          : "The recovery plan didn't load. Check that Ollama is running, then try again.",
+      );
     } finally {
-      setDiveLoading(false);
+      setPlanLoading(false);
     }
   };
 
   return (
-    <div
-      className={cn(
-        "border rounded-xl px-4 py-3 transition-all duration-200",
-        err.status === "mastered"
-          ? "bg-white/3 border-white/5 opacity-50"
-          : "bg-white/5 border-white/10 hover:border-[#C69214]/20"
-      )}
+    <article
+      className="border-2 border-[#182B49] bg-white p-5"
+      style={{ boxShadow: `6px 6px 0 ${STATUS_COLOUR[err.status]}` }}
+      aria-labelledby="mistake-title"
     >
-      {/* Header row */}
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-bold text-[#E8B84B]">
-              {err.homework_id} #{err.problem}
-            </span>
-            <span className="text-xs bg-[#C69214]/15 text-[#C69214] px-1.5 py-0.5 rounded border border-[#C69214]/20">
-              {err.topic}
-            </span>
-            {err.subtopic && (
-              <span className="text-xs text-white/30">{err.subtopic}</span>
-            )}
-            {err.attempts > 1 && (
-              <span className="text-xs text-white/20">{err.attempts} attempts</span>
-            )}
-          </div>
-          {err.description && (
-            <p className="text-xs text-white/50 mt-1 leading-relaxed">{err.description}</p>
-          )}
-        </div>
+      <p className="text-sm font-bold text-[#182B49]/60">
+        {err.homework_id}, problem {err.problem}
+        {err.attempts > 1 ? `, ${err.attempts} attempts` : ""}
+      </p>
+      <h2 id="mistake-title" className="mt-1 text-2xl font-bold capitalize leading-tight" style={displayFont}>
+        {prettyTopic(err.topic)}
+      </h2>
+      {err.subtopic && <p className="mt-1 capitalize text-[#182B49]/70">{prettyTopic(err.subtopic)}</p>}
+      {err.description && <p className="mt-3 leading-relaxed">{err.description}</p>}
 
-        {/* Status badge + cycle button */}
-        <div className="flex flex-col items-end gap-1.5 shrink-0">
-          <span className={cn("text-[10px] px-2 py-0.5 rounded-full border font-semibold uppercase tracking-wider", STATUS_STYLE[err.status])}>
-            {STATUS_LABELS[err.status]}
-          </span>
-          <button
-            onClick={handleStatusCycle}
-            disabled={statusLoading}
-            className="text-[10px] text-white/30 hover:text-white/60 transition-colors disabled:opacity-30"
-          >
-            {statusLoading ? "..." : STATUS_NEXT_LABEL[err.status]}
-          </button>
-        </div>
+      {/* Where it stands: pick a status directly */}
+      <p className="mt-5 text-sm font-bold text-[#182B49]/60" id="status-label">Where it stands</p>
+      <div className="mt-2 flex border-2 border-[#182B49]" role="group" aria-labelledby="status-label">
+        {STATUS_ORDER.map((s) => {
+          const current = err.status === s;
+          return (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setStatus(s)}
+              aria-pressed={current}
+              disabled={statusSaving !== null}
+              className={`flex-1 border-r-2 border-[#182B49] px-2 py-2 text-sm font-bold transition-colors last:border-r-0 disabled:cursor-wait ${focusRing}
+                ${current ? "text-[#182B49]" : "bg-white text-[#182B49]/55 hover:bg-[#EEF3FD] hover:text-[#182B49]"}`}
+              style={current ? { background: STATUS_COLOUR[s] } : undefined}
+            >
+              {statusSaving === s ? "Saving…" : STATUS_LABELS[s]}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Deep-Dive button (only for non-mastered errors) */}
+      {/* Recovery plan */}
       {err.status !== "mastered" && (
-        <div className="mt-2.5 flex items-center gap-2">
-          <button
-            onClick={handleDeepDive}
-            className={cn(
-              "flex items-center gap-1.5 text-xs px-3 py-1 rounded-lg border transition-all",
-              diveOpen
-                ? "bg-[#C69214]/20 border-[#C69214]/40 text-[#E8B84B]"
-                : "bg-white/5 border-white/10 text-white/40 hover:border-[#C69214]/30 hover:text-[#E8B84B]"
-            )}
-          >
-            <Sparkles size={11} />
-            {diveOpen ? "Hide Recovery Plan" : "Generate Recovery Plan"}
-            {diveOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
-          </button>
-          {divePlan && !diveOpen && (
-            <span className="text-[10px] text-white/20">Plan ready</span>
+        <div className="mt-6 border-t-2 border-[#182B49]/10 pt-5">
+          {!plan && !planLoading && (
+            <button
+              type="button"
+              onClick={makePlan}
+              className={`border-2 border-[#182B49] bg-[#1F4FD1] px-4 py-2 font-bold text-white transition hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#182B49] ${focusRing}`}
+            >
+              Make a recovery plan
+            </button>
+          )}
+          {planLoading && (
+            <>
+              <p className="text-sm font-bold text-[#182B49]/70">Writing a 3-step plan from your notes…</p>
+              <Loading label="Making a recovery plan" />
+            </>
+          )}
+          {planError && <p className="mt-2 text-sm font-bold text-[#C8324F]">{planError}</p>}
+          {plan && (
+            <>
+              <h3 className="text-lg font-bold" style={displayFont}>Your recovery plan</h3>
+              <RecoveryPlan plan={plan} />
+            </>
           )}
         </div>
       )}
-
-      {/* Deep-Dive panel */}
-      {diveOpen && (
-        <DeepDivePanel plan={divePlan} loading={diveLoading} error={diveError} />
-      )}
-    </div>
+    </article>
   );
 }
 
-// ── Main Page ────────────────────────────────────────────────────────────
+// ── Log-a-mistake form ───────────────────────────────────────────────────
+
+const EMPTY_FORM = { homework_id: "", problem: "", topic: "", subtopic: "", description: "" };
+
+function LogMistakeForm({
+  courseCode,
+  onSave,
+  onCancel,
+}: {
+  courseCode: string;
+  onSave: (form: typeof EMPTY_FORM) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (k: keyof typeof EMPTY_FORM) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+    setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const field =
+    "w-full border-2 border-[#182B49] bg-white px-3 py-2 text-[#182B49] placeholder:text-[#182B49]/40 focus:outline-none focus-visible:bg-[#FFFBEA]";
+  const label = "mb-1 block text-sm font-bold text-[#182B49]/75";
+
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!form.homework_id.trim() || !form.problem.trim() || !form.topic.trim()) return;
+        setSaving(true);
+        setError(null);
+        try {
+          await onSave(form);
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "The mistake wasn't saved. Try again.");
+        } finally {
+          setSaving(false);
+        }
+      }}
+      className="mt-6 max-w-3xl border-2 border-[#182B49] bg-white p-5 shadow-[6px_6px_0_#FFCD00]"
+      aria-labelledby="log-title"
+    >
+      <h2 id="log-title" className="text-lg font-bold" style={displayFont}>Log a mistake in {courseCode}</h2>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <div>
+          <label htmlFor="m-hw" className={label}>Homework</label>
+          <input id="m-hw" required autoFocus value={form.homework_id} onChange={set("homework_id")} placeholder="HW3" className={field} />
+        </div>
+        <div>
+          <label htmlFor="m-problem" className={label}>Problem</label>
+          <input id="m-problem" required value={form.problem} onChange={set("problem")} placeholder="4b" className={field} />
+        </div>
+        <div>
+          <label htmlFor="m-topic" className={label}>Topic</label>
+          <input id="m-topic" required value={form.topic} onChange={set("topic")} placeholder="Chain rule" className={field} />
+        </div>
+        <div>
+          <label htmlFor="m-sub" className={label}>Subtopic (optional)</label>
+          <input id="m-sub" value={form.subtopic} onChange={set("subtopic")} placeholder="Inner function" className={field} />
+        </div>
+      </div>
+      <div className="mt-4">
+        <label htmlFor="m-desc" className={label}>What went wrong? (optional)</label>
+        <textarea id="m-desc" rows={2} value={form.description} onChange={set("description")}
+                  placeholder="I forgot to multiply by the inner derivative." className={`${field} resize-none`} />
+      </div>
+      {error && <p className="mt-3 text-sm font-bold text-[#C8324F]">{error}</p>}
+      <div className="mt-5 flex items-center gap-3">
+        <button
+          type="submit"
+          disabled={saving}
+          className={`border-2 border-[#182B49] bg-[#1F4FD1] px-4 py-2 font-bold text-white transition hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#182B49] disabled:opacity-50 ${focusRing}`}
+        >
+          {saving ? "Saving…" : "Save mistake"}
+        </button>
+        <button type="button" onClick={onCancel} className={`px-2 py-2 font-bold text-[#182B49]/70 underline-offset-4 hover:underline ${focusRing}`}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ── Page ─────────────────────────────────────────────────────────────────
 
 export default function ProgressPage() {
-  const { courseId } = useCourse();
+  const { courseId, currentCourse } = useCourse();
+  const courseCode = currentCourse?.code ?? courseId.replace(/_/g, " ").toUpperCase();
+
   const [errors,     setErrors]     = useState<HomeworkError[]>([]);
   const [loading,    setLoading]    = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [showForm,   setShowForm]   = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [screenshot, setScreenshot] = useState<File | null>(null);
-  const [screenshotPreview, setScreenshotPreview] = useState<string | null>(null);
-  const screenshotRef = useRef<HTMLInputElement>(null);
-  const [form, setForm] = useState({
-    homework_id: "", problem: "", topic: "", subtopic: "", description: "",
-  });
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const inputCls =
-    "w-full bg-white/5 border border-white/15 text-white/80 rounded-lg px-3 py-1.5 text-sm placeholder-white/20 focus:outline-none focus:ring-2 focus:ring-[#C69214]/40 focus:border-[#C69214]/50";
-
-  const fetchErrors = () => {
+  const fetchErrors = useCallback(() => {
     setLoading(true);
+    setLoadFailed(false);
     getHomeworkErrors(courseId)
       .then((d) => setErrors(d.errors))
-      .catch(console.error)
+      .catch((e) => { console.error(e); setLoadFailed(true); })
       .finally(() => setLoading(false));
-  };
+  }, [courseId]);
 
-  useEffect(() => { fetchErrors(); }, [courseId]);
+  useEffect(() => { fetchErrors(); }, [fetchErrors]);
+
+  // Open mistakes first, then in review, then mastered.
+  const ordered = useMemo(
+    () => STATUS_ORDER.flatMap((s) => errors.filter((e) => e.status === s)),
+    [errors],
+  );
+  const selected = ordered.find((e) => e.id === selectedId) ?? ordered[0] ?? null;
+  const count = (s: ErrorStatus) => errors.filter((e) => e.status === s).length;
+  const open = count("unresolved");
+
+  const headline = loading
+    ? " "
+    : errors.length === 0
+      ? "Nothing logged yet."
+      : open === 0
+        ? "Nothing left to clear."
+        : `${open} mistake${open === 1 ? "" : "s"} to clear.`;
 
   const handleStatusChange = (updated: HomeworkError) => {
     setErrors((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
   };
 
-  const handleScreenshot = (file: File) => {
-    if (!file.type.startsWith("image/")) return;
-    setScreenshot(file);
-    const reader = new FileReader();
-    reader.onload = (e) => setScreenshotPreview(e.target?.result as string);
-    reader.readAsDataURL(file);
+  const handleSave = async (form: typeof EMPTY_FORM) => {
+    const created = await logHomeworkError(courseId, {
+      ...form,
+      status: "unresolved",
+      resolved: false,
+      attempts: 1,
+    });
+    setErrors((prev) => [...prev, created]);
+    setSelectedId(created.id ?? null);
+    setShowForm(false);
   };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.homework_id || !form.problem || !form.topic) return;
-    setSubmitting(true);
-    try {
-      const newError = await logHomeworkError(courseId, {
-        ...form,
-        status: "unresolved",
-        resolved: false,
-        attempts: 1,
-      });
-      setErrors((prev) => [...prev, newError]);
-      setForm({ homework_id: "", problem: "", topic: "", subtopic: "", description: "" });
-      setScreenshot(null);
-      setScreenshotPreview(null);
-      setShowForm(false);
-    } catch (err) { console.error(err); }
-    finally { setSubmitting(false); }
-  };
-
-  const unresolved = errors.filter((e) => e.status === "unresolved");
-  const reviewing  = errors.filter((e) => e.status === "reviewing");
-  const mastered   = errors.filter((e) => e.status === "mastered");
 
   return (
-    <div className="flex-1 overflow-y-auto bg-[#0F1D30] px-6 py-6 max-w-2xl mx-auto w-full">
-
-      {/* Header */}
-      <div className="flex items-start justify-between mb-6">
-        <div>
-          <h1 className="text-xl font-bold text-[#E8B84B]">My Progress</h1>
-          <p className="text-white/40 text-sm mt-1">
-            Track mistakes for{" "}
-            <strong className="text-white/70">{COURSE_NAMES[courseId]}</strong>.
-            Click <span className="text-[#E8B84B]">Generate Recovery Plan</span> on any error for a 3-step fix.
-          </p>
-        </div>
-        <button
-          onClick={() => setShowForm((s) => !s)}
-          className="bg-gradient-to-r from-[#C69214] to-[#E8B84B] text-[#0F1D30] font-semibold text-sm px-4 py-2 rounded-lg hover:opacity-90 transition-opacity flex-shrink-0"
-        >
-          {showForm ? "Cancel" : "+ Log Error"}
-        </button>
-      </div>
-
-      {/* Log error form */}
-      {showForm && (
-        <form
-          onSubmit={handleSubmit}
-          className="bg-white/5 border border-white/10 rounded-xl p-5 mb-6 animate-slide-up space-y-3"
-        >
-          <h3 className="font-semibold text-white/80 text-sm">Log a Homework Error</h3>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs text-white/40 uppercase tracking-widest mb-1">Homework ID *</label>
-              <input value={form.homework_id} onChange={(e) => setForm((f) => ({ ...f, homework_id: e.target.value }))}
-                placeholder="HW3, PA1..." required className={inputCls} />
-            </div>
-            <div>
-              <label className="block text-xs text-white/40 uppercase tracking-widest mb-1">Problem # *</label>
-              <input value={form.problem} onChange={(e) => setForm((f) => ({ ...f, problem: e.target.value }))}
-                placeholder="4b, removeFirst..." required className={inputCls} />
-            </div>
-            <div>
-              <label className="block text-xs text-white/40 uppercase tracking-widest mb-1">Topic *</label>
-              <input value={form.topic} onChange={(e) => setForm((f) => ({ ...f, topic: e.target.value }))}
-                placeholder="gradient, linked_lists..." required className={inputCls} />
-            </div>
-            <div>
-              <label className="block text-xs text-white/40 uppercase tracking-widest mb-1">Subtopic</label>
-              <input value={form.subtopic} onChange={(e) => setForm((f) => ({ ...f, subtopic: e.target.value }))}
-                placeholder="gradient_direction..." className={inputCls} />
-            </div>
-          </div>
+    <div
+      className="relative h-full overflow-y-auto bg-[var(--page)] text-[#182B49]"
+      style={{ fontFamily: "var(--font-reading), system-ui, sans-serif" }}
+    >
+      <PixelScene bits={GROVE_SCENE} />
+      <div className="relative mx-auto max-w-6xl px-5 pb-16 pt-20 sm:px-10">
+        {/* ── Header ───────────────────────────────────────────── */}
+        <div className="flex flex-wrap items-end justify-between gap-6">
           <div>
-            <label className="block text-xs text-white/40 uppercase tracking-widest mb-1">What went wrong?</label>
-            <textarea value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-              placeholder="Describe the mistake or misconception..." rows={2}
-              className={cn(inputCls, "resize-none")} />
-          </div>
-
-          {/* Screenshot upload */}
-          <div>
-            <label className="block text-xs text-white/40 uppercase tracking-widest mb-1">
-              Screenshot (optional)
-            </label>
-            {screenshotPreview ? (
-              <div className="relative inline-block">
-                <img src={screenshotPreview} alt="screenshot" className="h-20 rounded-lg border border-white/15 object-cover" />
-                <button
-                  type="button"
-                  onClick={() => { setScreenshot(null); setScreenshotPreview(null); }}
-                  className="absolute -top-1.5 -right-1.5 bg-black/70 rounded-full p-0.5"
-                >
-                  <X size={12} className="text-white" />
-                </button>
+            <p className="text-sm font-bold text-[#182B49]/60">Progress in {courseCode}</p>
+            <h1 className="mt-1 text-[clamp(2rem,5vw,3.5rem)] font-bold leading-[1.1] tracking-tight" style={displayFont}>
+              <StackedLetters text={headline} />
+            </h1>
+            {errors.length > 0 && (
+              <p className="mt-3 text-lg text-[#182B49]/75">
+                {count("unresolved")} unresolved, {count("reviewing")} in review, {count("mastered")} mastered.
+              </p>
+            )}
+            {!loading && !loadFailed && (
+              <div className="mt-5">
+                <MascotSays mascot={<WarrenBear size={80} />} name="Warren Bear" {...warrenBearLine(errors, courseCode)} />
               </div>
-            ) : (
+            )}
+          </div>
+          {!showForm && (
+            <span className="group relative">
               <button
                 type="button"
-                onClick={() => screenshotRef.current?.click()}
-                className="flex items-center gap-2 text-xs text-white/30 border border-dashed border-white/15 rounded-lg px-3 py-2 hover:border-[#C69214]/30 hover:text-[#E8B84B] transition-all"
+                onClick={() => setShowForm(true)}
+                className={`flex h-11 items-center gap-1.5 border-2 border-[#182B49] bg-[#1F4FD1] px-4 font-bold text-white transition hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#182B49] ${focusRing}`}
               >
-                <ImagePlus size={14} />
-                Attach a screenshot of the problem
+                <Plus size={18} strokeWidth={2.5} /> Log a mistake
               </button>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-9 right-1 rotate-[4deg] whitespace-nowrap bg-[#DCE6FB] px-3 py-1.5 text-sm font-bold text-[#1F4FD1] opacity-0 transition duration-150 group-hover:opacity-100"
+                style={displayFont}
+              >
+                Write it down while it&apos;s fresh
+              </span>
+            </span>
+          )}
+        </div>
+
+        {showForm && (
+          <LogMistakeForm courseCode={courseCode} onSave={handleSave} onCancel={() => setShowForm(false)} />
+        )}
+
+        {/* ── Body ─────────────────────────────────────────────── */}
+        {loading ? (
+          <div className="mt-12"><Loading label="Loading your mistakes" /></div>
+        ) : loadFailed ? (
+          <p className="mt-12 max-w-[60ch] font-bold text-[#C8324F]">
+            Your mistakes didn&apos;t load. Check that the backend is running, then{" "}
+            <button type="button" onClick={fetchErrors} className={`underline underline-offset-4 ${focusRing}`}>try again</button>.
+          </p>
+        ) : errors.length === 0 ? (
+          <p className="mt-6 max-w-[60ch] text-[#182B49]/70">
+            Logged mistakes also help elsewhere: King Triton brings them up when they&apos;re relevant, and Sun God
+            flags the week before an exam they show up on.
+          </p>
+        ) : (
+          <div className="mt-12 grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+            {/* Brik-style stacked list: the selected mistake is dark and nudged right, the rest faded */}
+            <ul aria-label="Your mistakes" className="min-w-0">
+              {ordered.map((err) => {
+                const isSelected = selected?.id === err.id;
+                return (
+                  <li key={err.id}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(err.id ?? null)}
+                      aria-current={isSelected ? "true" : undefined}
+                      className={`group flex w-full items-start gap-3 py-1.5 text-left transition-all duration-200 ${focusRing}
+                        ${isSelected ? "translate-x-4 text-[#182B49]" : "text-[#182B49]/25 hover:translate-x-2 hover:text-[#182B49]/60"}`}
+                    >
+                      <span
+                        className="mt-[0.55em] h-3 w-3 shrink-0"
+                        style={{ background: STATUS_COLOUR[err.status], opacity: isSelected ? 1 : 0.6 }}
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0">
+                        <span
+                          className={`block break-words text-[clamp(1.5rem,3.2vw,2.6rem)] font-bold capitalize leading-tight ${err.status === "mastered" ? "line-through decoration-2" : ""}`}
+                          style={displayFont}
+                        >
+                          {prettyTopic(err.topic)}
+                        </span>
+                        <span className="block truncate text-sm font-bold">
+                          {err.homework_id} #{err.problem}
+                          <span className="sr-only">, {STATUS_LABELS[err.status]}</span>
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+
+            {selected && (
+              <MistakeDetail err={selected} courseId={courseId} onStatusChange={handleStatusChange} />
             )}
-            <input
-              ref={screenshotRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => { if (e.target.files?.[0]) handleScreenshot(e.target.files[0]); }}
-            />
           </div>
-
-          <button type="submit" disabled={submitting}
-            className="bg-gradient-to-r from-[#C69214] to-[#E8B84B] text-[#0F1D30] font-semibold text-sm px-4 py-2 rounded-lg hover:opacity-90 transition-opacity disabled:opacity-40">
-            {submitting ? "Saving..." : "Save Error"}
-          </button>
-        </form>
-      )}
-
-      {/* Stats row */}
-      <div className="grid grid-cols-3 gap-3 mb-6">
-        <div className="bg-red-900/20 border border-red-700/25 rounded-xl p-4">
-          <p className="text-3xl font-black text-red-400">{unresolved.length}</p>
-          <p className="text-xs text-red-500/70 mt-0.5">Unresolved</p>
-        </div>
-        <div className="bg-[#C69214]/10 border border-[#C69214]/25 rounded-xl p-4">
-          <p className="text-3xl font-black text-[#E8B84B]">{reviewing.length}</p>
-          <p className="text-xs text-[#C69214]/70 mt-0.5">Reviewing</p>
-        </div>
-        <div className="bg-green-900/20 border border-green-700/30 rounded-xl p-4">
-          <p className="text-3xl font-black text-green-400">{mastered.length}</p>
-          <p className="text-xs text-green-500/70 mt-0.5">Mastered ✓</p>
-        </div>
+        )}
       </div>
-
-      {/* Error list */}
-      {loading ? (
-        <div className="space-y-2">
-          {[1, 2, 3].map((i) => <div key={i} className="h-16 bg-white/5 rounded-xl animate-pulse" />)}
-        </div>
-      ) : errors.length === 0 ? (
-        <div className="text-center py-12 text-white/30">
-          <p className="text-3xl mb-2">🌟</p>
-          <p className="text-sm font-medium text-white/50">No errors logged yet</p>
-          <p className="text-xs mt-1">Log mistakes as you review homework to get personalized recovery plans</p>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {/* Active errors first */}
-          {[...unresolved, ...reviewing, ...mastered].map((err) => (
-            <ErrorCard
-              key={err.id}
-              err={err}
-              courseId={courseId}
-              onStatusChange={handleStatusChange}
-            />
-          ))}
-        </div>
-      )}
     </div>
   );
 }

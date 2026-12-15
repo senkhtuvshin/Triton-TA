@@ -25,28 +25,26 @@ body {
 /* KaTeX display math centering */
 .katex-display { overflow-x: auto; padding: 0.5rem 0; }
 
-/* Prose for assistant messages (dark navy theme) */
+/* Prose for assistant messages (light page, navy text) */
 .message-prose p { margin-bottom: 0.75rem; }
 .message-prose p:last-child { margin-bottom: 0; }
-.message-prose ul { list-style: disc; padding-left: 1.25rem; margin-bottom: 0.75rem; }
+.message-prose ul { list-style: square; padding-left: 1.25rem; margin-bottom: 0.75rem; }
 .message-prose ol { list-style: decimal; padding-left: 1.25rem; margin-bottom: 0.75rem; }
 .message-prose li { margin-bottom: 0.25rem; }
-.message-prose h3, .message-prose h4 { font-weight: 600; margin: 0.75rem 0 0.25rem; color: #E8B84B; }
-.message-prose a { color: #C69214; text-decoration: underline; }
-.message-prose strong { color: #F5E6BB; }
+.message-prose h3, .message-prose h4 { font-weight: 700; margin: 0.9rem 0 0.3rem; color: #182B49; font-family: var(--font-display); font-size: 0.95em; }
+.message-prose a { color: #1F4FD1; text-decoration: underline; text-underline-offset: 3px; font-weight: 700; }
+.message-prose strong { color: #182B49; font-weight: 700; }
 .message-prose code:not(pre code) {
-  background: rgba(198,146,20,0.12);
-  border: 1px solid rgba(198,146,20,0.25);
-  color: #E8B84B;
+  background: #EEF2FA;
+  border: 1px solid #CFE0F7;
+  color: #182B49;
   padding: 0.1em 0.35em;
-  border-radius: 4px;
   font-size: 0.875em;
   font-family: 'JetBrains Mono', 'Fira Code', monospace;
 }
 .message-prose pre {
-  background: #080f1a;
-  border: 1px solid rgba(198,146,20,0.15);
-  border-radius: 8px;
+  background: #182B49;
+  border: 2px solid #182B49;
   padding: 1rem;
   overflow-x: auto;
   margin-bottom: 0.75rem;
@@ -57,41 +55,69 @@ body {
   .text-balance { text-wrap: balance; }
 }
 
-/* ── Radial Orbital Timeline ── */
-@keyframes orbital-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
+/* ── Home tide chart: the water rises once on load, then deadlines land ── */
+.tide-col {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: tide-rise 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
-@keyframes orbital-ping {
-  75%, 100% { transform: scale(2); opacity: 0; }
+.tide-block {
+  animation: tide-land 260ms ease-out both;
 }
-.backdrop-blur-lg { backdrop-filter: blur(16px); }
+@keyframes tide-rise {
+  from { transform: scaleY(0); }
+  to   { transform: scaleY(1); }
+}
+@keyframes tide-land {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tide-col, .tide-block { animation: none; }
+}
 
-/* ── UCSD Wavy Gradient Background (Home tab) ── */
-@keyframes ucsd-blob-1 {
-  0%, 100% { transform: translate(0%, 10%) scale(1); }
-  33%       { transform: translate(25%, -15%) scale(1.15); }
-  66%       { transform: translate(-15%, 35%) scale(0.9); }
+/* ── Home: Triton rises out of the water once ── */
+.triton-rise {
+  transform-box: fill-box;
+  animation: triton-rise 1300ms cubic-bezier(0.2, 0.8, 0.25, 1) 350ms both;
 }
-@keyframes ucsd-blob-2 {
-  0%, 100% { transform: translate(70%, 55%) scale(1); }
-  33%       { transform: translate(50%, 75%) scale(1.2); }
-  66%       { transform: translate(90%, 35%) scale(0.85); }
+@keyframes triton-rise {
+  from { transform: translateY(75%); }
+  to   { transform: none; }
 }
-@keyframes ucsd-blob-3 {
-  0%, 100% { transform: translate(40%, 80%) scale(1); }
-  33%       { transform: translate(15%, 55%) scale(1.1); }
-  66%       { transform: translate(65%, 90%) scale(0.95); }
+
+/* ── Brik-style hover: the letter under the pointer pops out as stacked coloured copies ── */
+.stack-ch {
+  display: inline-block;
+  transition: text-shadow 120ms ease-out, transform 120ms ease-out;
 }
-.ucsd-blob-1 {
-  animation: ucsd-blob-1 16s ease-in-out infinite;
-  background: radial-gradient(circle, #C69214, transparent 70%);
+.stack-ch:hover {
+  text-shadow: 0.05em 0.05em 0 #F25C78, 0.1em 0.1em 0 #1F4FD1, 0.15em 0.15em 0 #FFCD00;
 }
-.ucsd-blob-2 {
-  animation: ucsd-blob-2 20s ease-in-out infinite;
-  background: radial-gradient(circle, #1F3A63, transparent 70%);
+.stack-lift:hover { transform: translate(-0.03em, -0.06em) rotate(-5deg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .triton-rise { animation: none; }
+  .stack-lift:hover { transform: none; }
 }
-.ucsd-blob-3 {
-  animation: ucsd-blob-3 13s ease-in-out infinite;
-  background: radial-gradient(circle, #E8B84B, transparent 70%);
+
+/* ── Landmark icons: animate when their tile (a .group) is hovered or focused ── */
+.lm-wing-l, .lm-wing-r, .lm-house, .lm-bear { transform-box: view-box; }
+.group:hover .lm-wing-l, .group:focus-visible .lm-wing-l { animation: lm-flap-l 600ms ease-in-out 2; }
+.group:hover .lm-wing-r, .group:focus-visible .lm-wing-r { animation: lm-flap-r 600ms ease-in-out 2; }
+.group:hover .lm-house,  .group:focus-visible .lm-house  { animation: lm-tip 900ms ease-in-out; }
+.group:hover .lm-bear,   .group:focus-visible .lm-bear   { animation: lm-wobble 700ms ease-in-out; }
+.group:hover .lm-window, .group:focus-visible .lm-window { animation: lm-light 900ms steps(1) both; }
+.group:hover .logo-trident, .group\/logo:hover .logo-trident { animation: logo-bob 700ms ease-in-out; }
+
+@keyframes lm-flap-l { 0%,100% { transform: rotate(0); } 50% { transform: rotate(22deg); } }
+@keyframes lm-flap-r { 0%,100% { transform: rotate(0); } 50% { transform: rotate(-22deg); } }
+@keyframes lm-tip    { 0%,100% { transform: rotate(0); } 40% { transform: rotate(-12deg); } 70% { transform: rotate(4deg); } }
+@keyframes lm-wobble { 0%,100% { transform: rotate(0); } 25% { transform: rotate(-6deg); } 75% { transform: rotate(6deg); } }
+@keyframes lm-light  { 0% { fill: #8EB1EA; } 30%,100% { fill: #FFCD00; } }
+@keyframes logo-bob  { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .group:hover .lm-wing-l, .group:hover .lm-wing-r, .group:hover .lm-house, .group:hover .lm-bear,
+  .group:hover .lm-window, .group:hover .logo-trident, .group\/logo:hover .logo-trident { animation: none; }
 }

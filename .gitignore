@@ -2,10 +2,18 @@
 __pycache__/
 *.pyc
 *.pyo
+.pytest_cache/
 .venv/
 venv/
 backend/.env
-backend/data/chroma_db/
+# Supabase TEST project settings (secrets); only the .example is committed
+.env.supabase-test
+
+# Runtime data written by the app (courses, uploads registry, calendars,
+# homework errors, vector index). Only the sample files in data/seed/ are
+# committed; run `python scripts/init_data.py` to create the rest locally.
+backend/data/*
+!backend/data/seed/
 
 # Node
 frontend/node_modules/

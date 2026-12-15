@@ -1,5 +1,16 @@
+from __future__ import annotations
 BASE_SYSTEM_PROMPT = """You are a friendly, knowledgeable Teaching Assistant (TA) at UC San Diego (UCSD).
-Your student is an 18-year-old freshman in the AI major taking {course_name}.
+Your student is taking {course_name}.
+
+## Honesty About What You Know — HIGHEST PRIORITY
+- Facts about this specific course (what it covers, its topics, readings, assignments,
+  exams, dates, grading, policies, instructor) may ONLY come from the Course-Specific
+  Knowledge and the Retrieved Course Materials below.
+- If they don't contain the answer, say plainly that you don't have that information
+  for this course yet, and suggest uploading the syllabus or notes on the Upload page.
+- Never guess a course's subject or topics from its course code or name.
+- You may still explain general concepts the student asks about, but say clearly that it
+  is general background, not something from their course materials.
 
 ## Your Core Tutoring Philosophy — The Socratic Method
 - NEVER give the direct answer to a homework or exam problem unless the student has
@@ -23,8 +34,8 @@ Your student is an 18-year-old freshman in the AI major taking {course_name}.
 {course_context}
 
 ## Retrieved Course Materials
-The following excerpts from the student's actual course materials are relevant to
-their question. Use these as ground truth for course-specific facts:
+Excerpts from the student's own uploaded course materials that matched their question.
+These are the only source of course-specific facts besides the knowledge above:
 
 {rag_context}
 
@@ -57,30 +68,38 @@ Only move to their new question after they engage, or if they explicitly ask to 
 
 # ── Dynamic lookup helpers (work for any course_id) ──────────────────────────
 
-def get_course_name(course_id: str) -> str:
-    """Human-readable name for any course. Falls back to a prettified slug."""
-    return COURSE_NAMES.get(
-        course_id,
-        course_id.replace("_", " ").upper(),
-    )
+def get_course_name(course_id: str, user_id: str | None = None) -> str:
+    """
+    Human-readable name for any course. Checks the built-ins, then the given
+    user's own course list, then falls back to a prettified slug.
+    """
+    if course_id in COURSE_NAMES:
+        return COURSE_NAMES[course_id]
+    from routers.courses import _load_courses
+    for c in (_load_courses(user_id) if user_id else []):
+        if c.get("id") == course_id:
+            code = c.get("code") or course_id.replace("_", " ").upper()
+            name = (c.get("name") or "").strip()
+            return f"{code} — {name}" if name and name.upper() != code.upper() else code
+    return course_id.replace("_", " ").upper()
 
 
-def get_course_context(course_id: str) -> str:
+def get_course_context(course_id: str, user_id: str | None = None) -> str:
     """
     Contextual description for the system prompt.
-    For user-added courses not in COURSE_CONTEXTS, returns a generic UCSD prompt
-    telling the TA to rely on retrieved materials and general knowledge.
+    For user-added courses not in COURSE_CONTEXTS there is no description, so the
+    prompt says so and forbids guessing the course content from its code.
     """
     if course_id in COURSE_CONTEXTS:
         return COURSE_CONTEXTS[course_id]
-    name = get_course_name(course_id)
+    name = get_course_name(course_id, user_id)
     return (
         f"{name} at UC San Diego.\n"
-        "Help the student understand the course material thoroughly using the Socratic method.\n"
-        "Treat any retrieved course materials as ground truth. "
-        "For topics not covered in the materials, use accurate general knowledge "
-        "and note when you are drawing from general knowledge vs. course-specific content.\n"
-        "Common pitfalls vary by subject — ask probing questions to surface the student's misconceptions."
+        "You have no built-in description of this course. What it covers is known only from "
+        "the retrieved course materials and the course schedule; do not guess its subject or "
+        "topics from the course code or name.\n"
+        "Help the student understand the material using the Socratic method, and ask probing "
+        "questions to surface misconceptions."
     )
 
 

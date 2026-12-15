@@ -5,8 +5,20 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
-import { type ChatMessage } from "@/lib/types";
+import { type AnswerBasis, type ChatMessage } from "@/lib/types";
 import SourceCitation from "./SourceCitation";
+import KingTriton from "@/components/home/KingTriton";
+
+/**
+ * One line under each TA answer saying what it was based on. Answers from notes
+ * already list their sources, and the "no materials" reply says so itself.
+ */
+const BASIS_LABEL: Record<AnswerBasis, { text: string; colour: string } | null> = {
+  notes: null,
+  no_materials: null,
+  calendar: { text: "From your course calendar", colour: "#FFCD00" },
+  general: { text: "General answer: nothing in your notes or calendar matched", colour: "#8EB1EA" },
+};
 
 interface MessageBubbleProps {
   message: ChatMessage;
@@ -17,31 +29,35 @@ export default function MessageBubble({ message }: MessageBubbleProps) {
 
   if (isUser) {
     return (
-      <div className="flex justify-end mb-4 animate-slide-up">
-        <div className="max-w-[75%] bg-gradient-to-br from-[#C69214] to-[#E8B84B] text-[#0F1D30] rounded-2xl rounded-tr-sm px-4 py-3 shadow-md shadow-[#C69214]/20">
-          <p className="text-sm font-medium whitespace-pre-wrap">{message.content}</p>
+      <div className="mb-6 flex justify-end">
+        <div className="max-w-[80%] bg-[#182B49] px-4 py-3 text-white">
+          <p className="whitespace-pre-wrap text-[0.95rem] leading-relaxed">{message.content}</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex justify-start mb-4 animate-slide-up">
-      {/* TA Avatar */}
-      <div className="w-8 h-8 rounded-full bg-[#182B49] border border-[#C69214]/50 flex items-center justify-center shrink-0 mt-0.5 mr-2.5 shadow-sm">
-        <span className="text-[#C69214] text-[10px] font-bold tracking-tight">TA</span>
+    <div className="mb-6 flex justify-start">
+      {/* The TA is King Triton */}
+      <div
+        className="mr-3 mt-0.5 shrink-0 self-start border-2 border-[#182B49] bg-[#1F4FD1]"
+        title="King Triton, your TA"
+        aria-hidden="true"
+      >
+        <KingTriton bust size={40} />
       </div>
 
-      <div className="max-w-[80%]">
-        <div className="bg-[#182B49] border border-[#C69214]/15 rounded-2xl rounded-tl-sm px-4 py-3 shadow-sm">
+      <div className="min-w-0 max-w-[85%]">
+        <div className="border-2 border-[#182B49] bg-white px-4 py-3 shadow-[4px_4px_0_#CFE0F7]">
           {message.streaming && !message.content ? (
-            <div className="flex gap-1 items-center py-1">
-              <span className="w-2 h-2 rounded-full bg-[#C69214]/50 animate-bounce [animation-delay:0ms]" />
-              <span className="w-2 h-2 rounded-full bg-[#C69214]/50 animate-bounce [animation-delay:150ms]" />
-              <span className="w-2 h-2 rounded-full bg-[#C69214]/50 animate-bounce [animation-delay:300ms]" />
+            <div className="flex items-center gap-1.5 py-1.5" aria-label="The TA is typing">
+              <span className="h-2.5 w-2.5 animate-bounce bg-[#182B49] [animation-delay:0ms]" />
+              <span className="h-2.5 w-2.5 animate-bounce bg-[#1F4FD1] [animation-delay:150ms]" />
+              <span className="h-2.5 w-2.5 animate-bounce bg-[#FFCD00] [animation-delay:300ms]" />
             </div>
           ) : (
-            <div className="message-prose text-sm text-white/85">
+            <div className="message-prose text-[0.95rem] leading-relaxed text-[#182B49]">
               <ReactMarkdown
                 remarkPlugins={[remarkGfm, remarkMath]}
                 rehypePlugins={[rehypeKatex]}
@@ -64,7 +80,7 @@ export default function MessageBubble({ message }: MessageBubbleProps) {
                 {message.content}
               </ReactMarkdown>
               {message.streaming && (
-                <span className="inline-block w-0.5 h-4 bg-[#C69214] animate-blink ml-0.5 align-text-bottom" />
+                <span className="ml-0.5 inline-block h-4 w-2 animate-blink bg-[#1F4FD1] align-text-bottom" />
               )}
             </div>
           )}
@@ -73,7 +89,13 @@ export default function MessageBubble({ message }: MessageBubbleProps) {
             <SourceCitation sources={message.sources} />
           )}
         </div>
-        <p className="text-[10px] text-white/25 mt-1 ml-1">
+        {!message.streaming && message.basis && BASIS_LABEL[message.basis] && (
+          <p className="ml-1 mt-1.5 flex items-center gap-1.5 text-xs font-bold text-[#182B49]/65">
+            <span className="h-2 w-2" style={{ background: BASIS_LABEL[message.basis]!.colour }} aria-hidden="true" />
+            {BASIS_LABEL[message.basis]!.text}
+          </p>
+        )}
+        <p className="ml-1 mt-1.5 text-xs text-[#182B49]/50">
           {message.timestamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
         </p>
       </div>

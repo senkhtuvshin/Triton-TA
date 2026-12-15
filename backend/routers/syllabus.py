@@ -1,9 +1,10 @@
 """
 GET /api/syllabus/{course_id} — Countdown + suggested problems + all events.
-Accepts any course_id — works for built-in courses (math20c, cse12) and
-dynamically-added ones (math_18, cse_105, etc.).
+Reads only the verified caller's syllabus and calendar files.
 """
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from services.auth import User, current_user
+from services.user_storage import validate_course_id
 from models.schemas import SyllabusResponse, NextExamSummary, PracticeProblem, SyllabusEvent
 from services.countdown_service import get_next_exam, get_suggested_problems, load_syllabus
 
@@ -11,10 +12,11 @@ router = APIRouter()
 
 
 @router.get("/syllabus/{course_id}", response_model=SyllabusResponse)
-async def get_syllabus(course_id: str):
-    exam_info = get_next_exam(course_id)
-    suggested = get_suggested_problems(course_id)
-    syllabus = load_syllabus(course_id)
+async def get_syllabus(course_id: str, user: User = Depends(current_user)):
+    validate_course_id(course_id)
+    exam_info = get_next_exam(user.id, course_id)
+    suggested = get_suggested_problems(user.id, course_id)
+    syllabus = load_syllabus(user.id, course_id)
 
     next_exam = None
     if exam_info:

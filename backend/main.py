@@ -1,11 +1,22 @@
+import logging
 import os
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-load_dotenv()
+# TRITON_ENV_FILE points at an alternate settings file (e.g. ../.env.supabase-test).
+# When set, ONLY that file is loaded, so test settings never mix with backend/.env.
+load_dotenv(os.getenv("TRITON_ENV_FILE") or None)
+logging.basicConfig(level=logging.INFO)
 
 from routers import chat, documents, syllabus, homework, trends, calendar, courses
+from services.auth import check_auth_config
+from services.supabase_service import check_storage_config
+
+# Refuse to start with an unsafe auth setup (e.g. dev bypass in production), or
+# with Supabase storage configured but unusable (it would silently use local files).
+check_auth_config()
+check_storage_config()
 
 app = FastAPI(title="UCSD Course Agent API", version="1.0.0")
 

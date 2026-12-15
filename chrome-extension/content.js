@@ -162,22 +162,21 @@
     const seen  = new Set();   // deduplicate by element reference
     const parts = [];
 
+    // Collect every match, then keep only outermost elements: overlapping
+    // selectors (.ig-row inside #content inside #main) used to capture the
+    // same rows several times.
+    const matched = [];
     for (const sel of TEXT_SELECTORS) {
-      let hits = 0;
       document.querySelectorAll(sel).forEach((el) => {
         if (seen.has(el)) return;
         seen.add(el);
-
-        const t = el.innerText?.trim() ?? "";
-        if (t.length < MIN_BLOCK_CHARS) return;
-
-        hits++;
-        parts.push(t);
+        if ((el.innerText?.trim() ?? "").length >= MIN_BLOCK_CHARS) matched.push(el);
       });
-
-      if (hits > 0) {
-        console.log(`${TAG}   ✓ "${sel}" → ${hits} element(s) found`);
-      }
+    }
+    const blocks = globalThis.TritonCanvas.withoutNested(matched);
+    blocks.forEach((el) => parts.push(el.innerText.trim()));
+    if (blocks.length) {
+      console.log(`${TAG}   ✓ ${blocks.length} non-overlapping block(s) from ${matched.length} match(es)`);
     }
 
     // ── Nuclear fallback: grab any large <div>/<section>/<article> ───────
@@ -365,7 +364,26 @@
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg.type === "SCRAPE_NOW") {
       console.log(`${TAG} Manual SCRAPE_NOW triggered from popup`);
-      sendResponse(runScrape());
+      const result = runScrape();
+      const canvasCourseId = globalThis.TritonCanvas.assignmentsPageCourseId(window.location.pathname);
+      if (!canvasCourseId) {
+        sendResponse(result);
+        return false;
+      }
+      // Assignments page: read structured assignments from Canvas's API
+      // (same-origin, with the user's Canvas session) instead of page text.
+      globalThis.TritonCanvas.fetchCanvasAssignments({
+        origin: window.location.origin,
+        courseId: canvasCourseId,
+        fetchImpl: (url, opts) => fetch(url, opts),
+        fallbackTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      })
+        .then((c) => {
+          console.log(`${TAG} Canvas API: ${c.assignments.length} assignment(s), time zone ${c.timeZone}`);
+          sendResponse({ ...result, canvasImport: { host: window.location.hostname, canvasCourseId, ...c } });
+        })
+        .catch((err) => sendResponse({ ...result, canvasImport: { error: err.message || String(err) } }));
+      return true;   // async response
     }
   });
 })();

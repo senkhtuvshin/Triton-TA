@@ -1,16 +1,20 @@
 "use client";
 import { useState } from "react";
-import { X, BookPlus } from "lucide-react";
+import AppPortal from "@/components/ui/AppPortal";
 
 interface AddCourseModalProps {
   onAdd: (code: string, name: string) => void;
   onClose: () => void;
 }
 
+const field =
+  "w-full border-2 border-[#182B49] bg-white px-3 py-2 text-[#182B49] placeholder:text-[#182B49]/40 focus:outline-none focus-visible:bg-[#FFFBEA]";
+const focusRing =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F4FD1]";
+
 export default function AddCourseModal({ onAdd, onClose }: AddCourseModalProps) {
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
-
   const canSave = code.trim().length > 0;
 
   const handleSave = () => {
@@ -19,95 +23,57 @@ export default function AddCourseModal({ onAdd, onClose }: AddCourseModalProps) 
     onClose();
   };
 
-  const handleKey = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter") handleSave();
-    if (e.key === "Escape") onClose();
-  };
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="bg-[#182B49] border border-white/10 rounded-2xl p-6 w-80 shadow-2xl">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-5">
-          <div className="flex items-center gap-2">
-            <BookPlus size={16} className="text-[#E8B84B]" />
-            <h3 className="text-white font-bold text-sm uppercase tracking-wider">
-              Add Course
-            </h3>
-          </div>
-          <button
-            onClick={onClose}
-            className="text-white/30 hover:text-white/60 transition-colors"
-          >
-            <X size={15} />
-          </button>
-        </div>
+    <AppPortal>
+      <div
+        className="fixed inset-0 z-[60] flex items-center justify-center bg-[#182B49]/40 p-4"
+        onClick={(e) => e.target === e.currentTarget && onClose()}
+        onKeyDown={(e) => e.key === "Escape" && onClose()}
+      >
+        <form
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="add-course-title"
+          onSubmit={(e) => { e.preventDefault(); handleSave(); }}
+          className="w-full max-w-sm border-2 border-[#182B49] bg-white p-6 text-[#182B49] shadow-[8px_8px_0_#FFCD00]"
+          style={{ fontFamily: "var(--font-reading), system-ui, sans-serif" }}
+        >
+          <h3 id="add-course-title" className="text-xl font-bold" style={{ fontFamily: "var(--font-display)" }}>
+            Add a course
+          </h3>
 
-        {/* Inputs */}
-        <div className="space-y-3">
-          <div>
-            <label className="text-white/40 text-[10px] uppercase tracking-wider block mb-1.5">
-              Course Code <span className="text-[#E8B84B]">*</span>
-            </label>
-            <input
-              type="text"
-              placeholder="e.g. CSE 105"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              onKeyDown={handleKey}
-              autoFocus
-              className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-white text-sm placeholder:text-white/20 focus:outline-none focus:border-[#C69214]/60 focus:bg-white/8 transition-colors"
-            />
+          <div className="mt-5 space-y-4">
+            <div>
+              <label htmlFor="course-code" className="mb-1 block text-sm font-bold text-[#182B49]/75">Course code</label>
+              <input id="course-code" autoFocus required placeholder="CSE 105" value={code}
+                     onChange={(e) => setCode(e.target.value)} className={field} />
+            </div>
+            <div>
+              <label htmlFor="course-name" className="mb-1 block text-sm font-bold text-[#182B49]/75">Course name (optional)</label>
+              <input id="course-name" placeholder="Theory of Computation" value={name}
+                     onChange={(e) => setName(e.target.value)} className={field} />
+            </div>
           </div>
 
-          <div>
-            <label className="text-white/40 text-[10px] uppercase tracking-wider block mb-1.5">
-              Course Name <span className="text-white/20">(optional)</span>
-            </label>
-            <input
-              type="text"
-              placeholder="e.g. Theory of Computation"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onKeyDown={handleKey}
-              className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-white text-sm placeholder:text-white/20 focus:outline-none focus:border-[#C69214]/60 transition-colors"
-            />
+          <p className="mt-3 text-sm text-[#182B49]/70">
+            Upload its syllabus next: until then, King Triton won&apos;t know what the course covers.
+          </p>
+
+          <div className="mt-6 flex items-center justify-end gap-3">
+            <button type="button" onClick={onClose}
+                    className={`px-3 py-2 font-bold text-[#182B49]/70 underline-offset-4 hover:underline ${focusRing}`}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={!canSave}
+              className={`border-2 border-[#182B49] bg-[#1F4FD1] px-4 py-2 font-bold text-white transition hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#182B49] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:shadow-none ${focusRing}`}
+            >
+              Add course
+            </button>
           </div>
-        </div>
-
-        {/* Hint */}
-        <p className="text-white/20 text-[10px] mt-3 leading-relaxed">
-          The TA will use general knowledge for unlisted courses.
-          Upload a syllabus PDF after adding to enable full context.
-        </p>
-
-        {/* Actions */}
-        <div className="flex gap-2 mt-5">
-          <button
-            onClick={onClose}
-            className="flex-1 py-2 rounded-lg text-white/40 text-xs font-medium border border-white/10 hover:border-white/25 hover:text-white/60 transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleSave}
-            disabled={!canSave}
-            style={{
-              background: canSave
-                ? "linear-gradient(45deg, #C69214, #E8B84B)"
-                : undefined,
-            }}
-            className="flex-1 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all
-              disabled:bg-white/10 disabled:text-white/20 disabled:cursor-not-allowed
-              enabled:text-[#0F1D30]"
-          >
-            Add Course
-          </button>
-        </div>
+        </form>
       </div>
-    </div>
+    </AppPortal>
   );
 }

@@ -3,8 +3,8 @@ import "./globals.css";
 import { AuthProvider } from "@/lib/AuthContext";
 
 export const metadata: Metadata = {
-  title: "UCSD Course Agent",
-  description: "AI-powered Socratic tutoring for MATH 20C and CSE 12",
+  title: "Triton TA",
+  description: "A study assistant for UCSD students: a Socratic TA that answers from your own course notes, your deadlines from Canvas, and the mistakes you're working on.",
 };
 
 export default function RootLayout({

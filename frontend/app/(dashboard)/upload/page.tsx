@@ -1,92 +1,89 @@
 "use client";
 import { useState } from "react";
-import { Sparkles } from "lucide-react";
 import { useCourse } from "@/lib/CourseContext";
-import { COURSE_NAMES } from "@/lib/types";
 import DropZone from "@/components/upload/DropZone";
 import UploadedFileList from "@/components/upload/UploadedFileList";
+import StackedLetters from "@/components/ui/StackedLetters";
+import PixelScene from "@/components/brand/PixelScene";
+import { NIGHT_SCENE } from "@/components/brand/scenes";
+
+const displayFont = { fontFamily: "var(--font-display)" };
 
 export default function UploadPage() {
-  const { courseId } = useCourse();
-  const [toast,      setToast]      = useState<{ type: "success" | "error"; message: string } | null>(null);
-  const [summarySparkBullets, setSummarySparkBullets] = useState<string[]>([]);
-  const [extractedCount,      setExtractedCount]      = useState<number | null>(null);
+  const { courseId, currentCourse } = useCourse();
+  const courseCode = currentCourse?.code ?? courseId.replace(/_/g, " ").toUpperCase();
+
+  const [status,     setStatus]     = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [summary,    setSummary]    = useState<string[]>([]);
+  const [datesAdded, setDatesAdded] = useState<number | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
   const handleSuccess = (message: string, spark?: string[], eventsAdded?: number) => {
-    setToast({ type: "success", message });
-    setSummarySparkBullets(spark ?? []);
-    setExtractedCount(eventsAdded ?? null);
+    setStatus({ type: "success", message });
+    setSummary(spark ?? []);
+    setDatesAdded(eventsAdded ?? null);
     setRefreshKey((k) => k + 1);
-    setTimeout(() => setToast(null), 6000);
   };
 
   const handleError = (message: string) => {
-    setToast({ type: "error", message });
-    setSummarySparkBullets([]);
-    setExtractedCount(null);
-    setTimeout(() => setToast(null), 5000);
+    setStatus({ type: "error", message });
+    setSummary([]);
+    setDatesAdded(null);
   };
 
   return (
-    <div className="flex-1 overflow-y-auto bg-[#0F1D30] px-6 py-6 max-w-2xl mx-auto w-full">
-      <div className="mb-6">
-        <h1 className="text-xl font-bold text-[#E8B84B]">Upload Course Materials</h1>
-        <p className="text-white/40 text-sm mt-1">
-          Add PDFs for <strong className="text-white/70">{COURSE_NAMES[courseId]}</strong> — lecture
-          notes, homework, practice exams, etc. The TA will cite these in every response.
-          Syllabus PDFs automatically update the Midterm Countdown.
+    <div
+      className="relative h-full overflow-y-auto bg-[var(--page)] text-[#182B49]"
+      style={{ fontFamily: "var(--font-reading), system-ui, sans-serif" }}
+    >
+      <PixelScene bits={NIGHT_SCENE} />
+      <div className="relative mx-auto max-w-4xl px-5 pb-16 pt-20 sm:px-10">
+        <p className="text-sm font-bold text-[#182B49]/60">Fallen Star keeps your notes</p>
+        <h1 className="mt-1 text-[clamp(2rem,5vw,3.5rem)] font-bold leading-[1.1] tracking-tight" style={displayFont}>
+          <StackedLetters text={`Upload notes for ${courseCode}.`} />
+        </h1>
+        <p className="mt-4 max-w-[60ch] text-lg leading-relaxed text-[#182B49]/75">
+          King Triton answers from what you upload here and tells you which file each answer came from.
         </p>
-      </div>
 
-      {/* Toast */}
-      {toast && (
-        <div
-          className={`mb-4 px-4 py-3 rounded-lg text-sm border animate-slide-up ${
-            toast.type === "success"
-              ? "bg-green-900/30 text-green-400 border-green-800/50"
-              : "bg-red-900/30 text-red-400 border-red-800/50"
-          }`}
-        >
-          {toast.message}
-        </div>
-      )}
-
-      {/* Summary Spark — shown after syllabus upload */}
-      {summarySparkBullets.length > 0 && (
-        <div className="mb-4 rounded-xl border border-[#C69214]/30 bg-[#C69214]/8 p-4 animate-slide-up">
-          <div className="flex items-center gap-2 mb-2">
-            <Sparkles size={14} className="text-[#E8B84B]" />
-            <span className="text-xs font-semibold text-[#E8B84B] uppercase tracking-widest">
-              Summary Spark
-              {extractedCount !== null && extractedCount > 0 &&
-                ` · ${extractedCount} date${extractedCount !== 1 ? "s" : ""} added to countdown`}
-            </span>
+        {/* Result of the last upload: kept until the next one, so it isn't missed */}
+        {status && (
+          <div
+            role="status"
+            className="mt-8 border-2 border-[#182B49] px-4 py-3 font-bold"
+            style={{ background: status.type === "success" ? "#D5F0EA" : "#FCDCE3" }}
+          >
+            {status.message}
           </div>
-          <ul className="space-y-1">
-            {summarySparkBullets.map((bullet, i) => (
-              <li key={i} className="flex items-start gap-2 text-xs text-white/70">
-                <span className="text-[#C69214] mt-0.5 shrink-0">•</span>
-                {bullet}
-              </li>
-            ))}
-          </ul>
+        )}
+
+        {summary.length > 0 && (
+          <section className="mt-4 border-2 border-[#182B49] bg-white p-5 shadow-[6px_6px_0_#FFCD00]" aria-labelledby="summary-title">
+            <h2 id="summary-title" className="text-lg font-bold" style={displayFont}>What I found in your syllabus</h2>
+            {datesAdded !== null && datesAdded > 0 && (
+              <p className="mt-1 text-sm font-bold text-[#182B49]/70">
+                {datesAdded} date{datesAdded === 1 ? "" : "s"} added to your calendar.
+              </p>
+            )}
+            <ul className="mt-3 space-y-1.5">
+              {summary.map((bullet, i) => (
+                <li key={i} className="flex gap-2.5">
+                  <span className="mt-2 h-2 w-2 shrink-0 bg-[#1F4FD1]" aria-hidden="true" />
+                  <span className="leading-relaxed">{bullet}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <div className="mt-8">
+          <DropZone courseId={courseId} onSuccess={handleSuccess} onError={handleError} />
         </div>
-      )}
 
-      <div className="bg-white/5 rounded-xl border border-white/10 p-5 mb-6">
-        <DropZone
-          courseId={courseId}
-          onSuccess={handleSuccess}
-          onError={handleError}
-        />
-      </div>
-
-      <div>
-        <h2 className="text-sm font-semibold text-white/50 mb-3 uppercase tracking-widest">
-          Indexed Documents — {COURSE_NAMES[courseId]}
-        </h2>
-        <UploadedFileList courseId={courseId} refreshKey={refreshKey} />
+        <section className="mt-12" aria-labelledby="files-title">
+          <h2 id="files-title" className="mb-3 text-xl font-bold" style={displayFont}>Uploaded for {courseCode}</h2>
+          <UploadedFileList courseId={courseId} courseCode={courseCode} refreshKey={refreshKey} />
+        </section>
       </div>
     </div>
   );

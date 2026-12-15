@@ -19,6 +19,33 @@
     <div id="status-dot" class="dot dot-idle" title="Not on a Canvas page"></div>
   </header>
 
+  <!-- Account -->
+  <div id="account-section" class="section">
+    <div class="section-label">Account</div>
+
+    <div id="signed-in" style="display:none;">
+      <div class="row">
+        <span id="account-email" class="page-title"></span>
+        <button id="signout-btn" class="btn btn-sm" type="button">Sign out</button>
+      </div>
+    </div>
+
+    <form id="signin-form" style="display:none;">
+      <input id="email-input" type="email" placeholder="Email" class="input" autocomplete="username" required />
+      <input id="password-input" type="password" placeholder="Password" class="input mt4" autocomplete="current-password" required />
+      <button id="signin-btn" class="btn btn-primary mt4" type="submit">Sign in</button>
+    </form>
+
+    <details id="project-settings" class="mt4">
+      <summary class="section-label">Supabase project</summary>
+      <input id="supabase-url-input" type="url" placeholder="https://your-project.supabase.co" class="input input-sm mt4" />
+      <input id="supabase-key-input" type="text" placeholder="Publishable (anon) key — never the secret key" class="input input-sm mt4" spellcheck="false" />
+      <button id="save-project-btn" class="btn btn-sm mt4" type="button">Save project</button>
+    </details>
+
+    <div id="account-status" class="status-msg" style="display:none;"></div>
+  </div>
+
   <!-- Page info -->
   <div id="page-info" class="section">
     <div class="section-label">Current Page</div>
@@ -92,6 +119,7 @@
     <div id="result-body" class="result-card"></div>
   </div>
 
-  <script src="popup.js"></script>
+  <script src="canvas_scrape.js"></script>
+  <script type="module" src="popup.js"></script>
 </body>
 </html>

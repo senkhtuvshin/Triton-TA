@@ -7,9 +7,11 @@ import { streamChat } from "@/lib/api";
 import { generateId } from "@/lib/utils";
 import ChatWindow from "@/components/chat/ChatWindow";
 import ChatInput from "@/components/chat/ChatInput";
+import PixelScene from "@/components/brand/PixelScene";
+import { CASTLE_SCENE } from "@/components/brand/scenes";
 
 export default function ChatPage() {
-  const { courseId } = useCourse();
+  const { courseId, currentCourse } = useCourse();
   const searchParams = useSearchParams();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streaming, setStreaming] = useState(false);
@@ -107,6 +109,11 @@ export default function ChatPage() {
             )
           );
           setStreaming(false);
+        },
+        (basis) => {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === assistantId ? { ...m, basis } : m))
+          );
         }
       );
 
@@ -116,13 +123,14 @@ export default function ChatPage() {
   );
 
   return (
-    <>
-      <ChatWindow messages={messages} />
+    <div className="relative flex h-full flex-col bg-[var(--page)] text-[#182B49]" style={{ fontFamily: "var(--font-reading), system-ui, sans-serif" }}>
+      <PixelScene bits={CASTLE_SCENE} />
+      <ChatWindow messages={messages} courseCode={currentCourse?.code} onPrompt={sendMessage} />
       <ChatInput
         onSend={sendMessage}
         disabled={streaming}
-        placeholder={`Ask your UCSD TA about ${courseId === "math20c" ? "MATH 20C" : "CSE 12"}...`}
+        placeholder={`Ask the TA about ${currentCourse?.code ?? courseId.replace(/_/g, " ").toUpperCase()}`}
       />
-    </>
+    </div>
   );
 }

@@ -21,9 +21,13 @@ export interface ConversationMessage {
   content: string;
 }
 
+/** What the backend says an answer was based on. */
+export type AnswerBasis = "notes" | "calendar" | "general" | "no_materials";
+
 export interface ChatMessage extends ConversationMessage {
   id: string;
   sources?: SourceCitation[];
+  basis?: AnswerBasis;
   timestamp: Date;
   streaming?: boolean;
 }
@@ -163,7 +167,7 @@ export interface BriefingResponse {
   is_new_course:    boolean;   // true when no errors logged yet for this course
 }
 
-// ── Crowdsourced Trending Topics ─────────────────────────────────────────
+// ── Topic counts (the caller's own unresolved errors) ─────────────────────────────────────────
 
 export interface TrendingTopic {
   topic: string;
@@ -177,12 +181,21 @@ export interface TrendingTopicsResponse {
 
 // ── Calendar Events ───────────────────────────────────────────────────────
 
-export type CalendarEventType =
-  | "EXAM"
-  | "ASSIGNMENT"
-  | "QUIZ"
-  | "LECTURE"
-  | "OFFICE_HOURS";
+/** Every event type the backend accepts; also drives the type dropdowns. */
+export const CALENDAR_EVENT_TYPES = [
+  "EXAM",
+  "ASSIGNMENT",
+  "QUIZ",
+  "LECTURE",
+  "OFFICE_HOURS",
+] as const;
+
+export type CalendarEventType = (typeof CALENDAR_EVENT_TYPES)[number];
+
+/** Narrows an arbitrary string (e.g. a <select> value) to a CalendarEventType. */
+export function isCalendarEventType(value: string): value is CalendarEventType {
+  return (CALENDAR_EVENT_TYPES as readonly string[]).includes(value);
+}
 
 export type CalendarEventSource = "manual" | "scraped" | "syllabus" | "google_doc";
 
@@ -197,6 +210,22 @@ export interface CalendarEvent {
   completed:   boolean;
   source:      CalendarEventSource;
   created_at:  string;
+  due_at?:      string | null;   // exact due time (imported from Canvas), ISO-8601
+  timezone?:    string | null;   // IANA zone due_at is shown in, e.g. America/Los_Angeles
+  external_id?: string | null;   // canvas:<host>:<course>:<assignment>
+}
+
+/** "11:59 PM PDT" in the event's own time zone, or null if it has no exact time. */
+export function formatDueTime(ev: Pick<CalendarEvent, "due_at" | "timezone">): string | null {
+  if (!ev.due_at) return null;
+  const d = new Date(ev.due_at);
+  if (Number.isNaN(d.getTime())) return null;
+  try {
+    return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit",
+                                           timeZone: ev.timezone ?? undefined, timeZoneName: "short" });
+  } catch {
+    return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+  }
 }
 
 export interface CalendarEventsResponse {
@@ -214,11 +243,20 @@ export interface IngestResponse {
 
 /** Visual colour per event type for the calendar UI. */
 export const EVENT_COLORS: Record<CalendarEventType, string> = {
-  EXAM:         "#EF4444",   // red
-  ASSIGNMENT:   "#C69214",   // UCSD gold
-  QUIZ:         "#3B82F6",   // blue
-  LECTURE:      "#6B7280",   // gray
-  OFFICE_HOURS: "#10B981",   // emerald
+  EXAM:         "#FFCD00",   // Triton gold
+  ASSIGNMENT:   "#1F4FD1",   // royal blue
+  QUIZ:         "#F25C78",   // sunset coral
+  LECTURE:      "#8EB1EA",   // sky
+  OFFICE_HOURS: "#7EC8B8",   // sea glass
+};
+
+/** Text colour that reads on a solid EVENT_COLORS block. */
+export const EVENT_INK: Record<CalendarEventType, string> = {
+  EXAM:         "#182B49",
+  ASSIGNMENT:   "#FFFFFF",
+  QUIZ:         "#182B49",
+  LECTURE:      "#182B49",
+  OFFICE_HOURS: "#182B49",
 };
 
 export const EVENT_LABELS: Record<CalendarEventType, string> = {

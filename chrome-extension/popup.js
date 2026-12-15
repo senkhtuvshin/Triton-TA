@@ -4,9 +4,12 @@
  * Flow:
  *   1. On open: ask content script for scrape data (or load from storage)
  *   2. Display summary: char count, PDF links, Google Doc IDs
- *   3. On "Send to Agent": call background.js → backend /api/calendar/ingest
+ *   3. On "Send to Agent": call background.js → backend /api/calendar/ingest,
+ *      authenticated with the user's own Supabase session (sign in above)
  *   4. Show extracted event count and result
  */
+
+import { validateConfig } from "./auth.js";
 
 // ── DOM refs ───────────────────────────────────────────────────────────────
 
@@ -34,9 +37,82 @@ const elResultBody   = $("result-body");
 const elCourseInput  = $("course-input");
 const elApiInput     = $("api-input");
 
+const elSignedIn       = $("signed-in");
+const elAccountEmail   = $("account-email");
+const elSignoutBtn     = $("signout-btn");
+const elSigninForm     = $("signin-form");
+const elEmailInput     = $("email-input");
+const elPasswordInput  = $("password-input");
+const elSigninBtn      = $("signin-btn");
+const elProjectDetails = $("project-settings");
+const elSupabaseUrl    = $("supabase-url-input");
+const elSupabaseKey    = $("supabase-key-input");
+const elSaveProjectBtn = $("save-project-btn");
+const elAccountStatus  = $("account-status");
+
 // ── State ──────────────────────────────────────────────────────────────────
 
 let scrapeData = null;
+let signedIn   = false;
+
+// ── Account ────────────────────────────────────────────────────────────────
+
+async function refreshAccount() {
+  const res = await message("GET_AUTH_STATE").catch(() => null);
+  const state = res || { configured: false, signedIn: false };
+  signedIn = state.signedIn;
+  elSignedIn.style.display  = state.signedIn ? "block" : "none";
+  elSigninForm.style.display = !state.signedIn && state.configured ? "block" : "none";
+  elAccountEmail.textContent = state.email || "";
+  if (!state.configured) elProjectDetails.open = true;
+  updateSendButton();
+}
+
+chrome.storage.local.get(["supabaseUrl", "supabaseAnonKey"], (res) => {
+  if (res.supabaseUrl)     elSupabaseUrl.value = res.supabaseUrl;
+  if (res.supabaseAnonKey) elSupabaseKey.value = res.supabaseAnonKey;
+});
+
+elSaveProjectBtn.addEventListener("click", async () => {
+  try {
+    const config = validateConfig({ supabaseUrl: elSupabaseUrl.value, supabaseAnonKey: elSupabaseKey.value });
+    await chrome.storage.local.set(config);
+    showAccountStatus("ok", "Project saved.");
+    elProjectDetails.open = false;
+    refreshAccount();
+  } catch (err) {
+    showAccountStatus("error", err.message);
+  }
+});
+
+elSigninForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  elSigninBtn.disabled = true;
+  try {
+    await message("SIGN_IN", { email: elEmailInput.value.trim(), password: elPasswordInput.value });
+    elPasswordInput.value = "";
+    elAccountStatus.style.display = "none";
+  } catch (err) {
+    showAccountStatus("error", err.message);
+  } finally {
+    elPasswordInput.value = "";
+    elSigninBtn.disabled = false;
+    refreshAccount();
+  }
+});
+
+elSignoutBtn.addEventListener("click", async () => {
+  await message("SIGN_OUT").catch(() => {});
+  refreshAccount();
+});
+
+function showAccountStatus(type, msg) {
+  elAccountStatus.style.display = "block";
+  elAccountStatus.className = `status-msg ${type}`;
+  elAccountStatus.textContent = msg;
+}
+
+refreshAccount();
 
 // ── Restore saved settings ─────────────────────────────────────────────────
 
@@ -113,7 +189,11 @@ function displayScrape(data) {
   elScrapeSummary.style.display = "block";
 
   const charLen = data?.text?.length || 0;
-  if (charLen >= 200) {
+  if (data?.canvasImport) {
+    const ci = data.canvasImport;
+    setScrapeStatus(ci.error ? "Canvas assignments: not read"
+                             : `${ci.assignments.length} Canvas assignments`);
+  } else if (charLen >= 200) {
     setScrapeStatus(`${charLen.toLocaleString()} chars captured`);
   } else {
     // Scrape ran but found little or nothing — still show the button,
@@ -133,12 +213,7 @@ function displayScrape(data) {
   // PDF list
   if (data?.pdfLinks?.length) {
     elPdfSection.style.display = "block";
-    elPdfList.innerHTML = data.pdfLinks.slice(0, 6).map((p) => `
-      <li>
-        <span class="item-name" title="${p.url}">${p.text}</span>
-        <span class="item-badge">PDF</span>
-      </li>
-    `).join("");
+    elPdfList.replaceChildren(...data.pdfLinks.slice(0, 6).map((p) => listItem(p.text, p.url, "PDF")));
   }
 
   // Note: elActionSection visibility is already set in the Canvas detection
@@ -148,19 +223,32 @@ function displayScrape(data) {
 
 function renderGdocList(ids) {
   elGdocSection.style.display = "block";
-  elGdocList.innerHTML = ids.map((id) => `
-    <li>
-      <span class="item-name" title="${id}">Doc: ${id.slice(0, 20)}…</span>
-      <span class="item-badge">GDoc</span>
-    </li>
-  `).join("");
+  elGdocList.replaceChildren(...ids.map((id) => listItem(`Doc: ${String(id).slice(0, 20)}…`, String(id), "GDoc")));
+}
+
+/**
+ * Build a list row with textContent only. Link text, URLs and doc ids come from
+ * the scraped page, so they must never be parsed as HTML in the popup (which can
+ * ask the background worker to act as the signed-in user).
+ */
+function listItem(text, title, badge) {
+  const li = document.createElement("li");
+  const name = document.createElement("span");
+  name.className = "item-name";
+  name.title = title || "";
+  name.textContent = text || "";
+  const tag = document.createElement("span");
+  tag.className = "item-badge";
+  tag.textContent = badge;
+  li.append(name, tag);
+  return li;
 }
 
 function updateSendButton() {
   // Only require a course ID to be entered — do NOT gate on scrapeData.
   // If scrapeData is empty when the user clicks, we show an alert instead.
   const hasCourse = elCourseInput.value.trim().length > 0;
-  elSendBtn.disabled = !hasCourse;
+  elSendBtn.disabled = !hasCourse || !signedIn;
 }
 
 elCourseInput.addEventListener("input", updateSendButton);
@@ -179,6 +267,12 @@ elSendBtn.addEventListener("click", async () => {
   setSending(true);
   elSendStatus.style.display = "none";
   elResultSection.style.display = "none";
+
+  // ── Canvas Assignments page: structured import, never page text ─────
+  if (canvasAssignmentsPage(scrapeData)) {
+    await importCanvasAssignments(courseId, apiBase);
+    return;
+  }
 
   // Collect pending Google Doc IDs
   const pendingGDocs = await new Promise((resolve) =>
@@ -213,10 +307,8 @@ elSendBtn.addEventListener("click", async () => {
         source:   "scraped",
         apiBase,
       });
-      if (res.ok) {
-        totalEvents += res.data.events_extracted;
-        results.push(`Page text → <strong>${res.data.events_extracted}</strong> events`);
-      }
+      totalEvents += res.data.events_extracted;
+      results.push(`Page text → ${res.data.events_extracted} events`);
     }
 
     // Send each pending Google Doc
@@ -228,10 +320,8 @@ elSendBtn.addEventListener("click", async () => {
         googleDocId: docId,
         apiBase,
       });
-      if (res.ok) {
-        totalEvents += res.data.events_extracted;
-        results.push(`Google Doc ${docId.slice(0, 8)}… → <strong>${res.data.events_extracted}</strong> events`);
-      }
+      totalEvents += res.data.events_extracted;
+      results.push(`Google Doc ${String(docId).slice(0, 8)}… → ${res.data.events_extracted} events`);
     }
 
     // Clear pending docs
@@ -242,29 +332,74 @@ elSendBtn.addEventListener("click", async () => {
 
     if (results.length) {
       elResultSection.style.display = "block";
-      elResultBody.innerHTML = results.join("<br>");
+      elResultBody.replaceChildren(...results.flatMap((line, i) =>
+        i ? [document.createElement("br"), document.createTextNode(line)] : [document.createTextNode(line)]));
     }
   } catch (err) {
     showStatus("error", `✗ ${err.message}`);
+    refreshAccount();          // a rejected session signs the popup out
   } finally {
     setSending(false);
   }
 });
 
+// ── Canvas Assignments import ─────────────────────────────────────────────
+
+function canvasAssignmentsPage(data) {
+  try {
+    return Boolean(globalThis.TritonCanvas.assignmentsPageCourseId(new URL(data?.pageUrl).pathname));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Send the assignments read from Canvas's API, one item per assignment.
+ * If they couldn't be read, stop: falling back to flattened page text is
+ * what mismatched titles and dates before.
+ */
+async function importCanvasAssignments(courseId, apiBase) {
+  const ci = scrapeData?.canvasImport;
+  try {
+    if (!ci || ci.error) {
+      throw new Error(`Couldn't read assignments from Canvas${ci?.error ? ` (${ci.error})` : ""}. ` +
+                      "Reload the Canvas page, then reopen this popup.");
+    }
+    const r = await message("IMPORT_CANVAS", {
+      apiBase, courseId,
+      host: ci.host, canvasCourseId: ci.canvasCourseId, timeZone: ci.timeZone,
+      assignments: ci.assignments,
+    });
+    const skipped = r.skipped_no_due_date ? `, ${r.skipped_no_due_date} without a due date skipped` : "";
+    showStatus("ok", `✓ ${courseId}: ${r.created} added, ${r.updated} updated, ${r.unchanged} unchanged${skipped}`);
+    setStatus("success");
+  } catch (err) {
+    showStatus("error", `✗ ${err.message}`);
+    setStatus("error");
+    refreshAccount();          // a rejected session signs the popup out
+  } finally {
+    setSending(false);
+  }
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────
 
-function sendToBackground(payload) {
+function message(type, payload) {
   return new Promise((resolve, reject) => {
-    chrome.runtime.sendMessage({ type: "SEND_TO_AGENT", payload }, (res) => {
+    chrome.runtime.sendMessage({ type, payload }, (res) => {
       if (chrome.runtime.lastError) {
         reject(new Error(chrome.runtime.lastError.message));
       } else if (!res?.ok) {
         reject(new Error(res?.error || "Unknown error"));
       } else {
-        resolve(res);
+        resolve(res.data);
       }
     });
   });
+}
+
+async function sendToBackground(payload) {
+  return { ok: true, data: await message("SEND_TO_AGENT", payload) };
 }
 
 function setStatus(state) {

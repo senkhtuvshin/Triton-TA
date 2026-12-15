@@ -1,14 +1,17 @@
 "use client";
 import { useState } from "react";
-import { Trash2, AlertTriangle, X } from "lucide-react";
+import AppPortal from "@/components/ui/AppPortal";
 import type { Course } from "@/lib/types";
 import { deleteCourseData } from "@/lib/api";
 
 interface DeleteCourseModalProps {
   course: Course;
-  onConfirm: (courseId: string) => void;   // called after successful delete
+  onConfirm: (courseId: string) => void;   // called after the delete
   onClose: () => void;
 }
+
+const focusRing =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F4FD1]";
 
 export default function DeleteCourseModal({ course, onConfirm, onClose }: DeleteCourseModalProps) {
   const [loading, setLoading] = useState(false);
@@ -19,10 +22,10 @@ export default function DeleteCourseModal({ course, onConfirm, onClose }: Delete
     setError(null);
     try {
       await deleteCourseData(course.id);
-      onConfirm(course.id);      // parent handles localStorage + redirect
-    } catch (err) {
-      setError("Failed to delete course data. The course will still be removed from your sidebar.");
-      // Even if the backend call fails, remove from the sidebar after a beat
+      onConfirm(course.id);      // parent removes it from the list and redirects
+    } catch {
+      setError("Its saved data couldn't be deleted, but it will still come off your course list.");
+      // Even if the backend call fails, remove it from the list after a beat
       setTimeout(() => onConfirm(course.id), 1500);
     } finally {
       setLoading(false);
@@ -30,79 +33,49 @@ export default function DeleteCourseModal({ course, onConfirm, onClose }: Delete
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm"
-      onClick={(e) => e.target === e.currentTarget && !loading && onClose()}
-    >
-      <div className="bg-[#182B49] border border-white/10 rounded-2xl p-6 w-80 shadow-2xl">
-
-        {/* Header */}
-        <div className="flex items-start justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-full bg-red-500/15 flex items-center justify-center shrink-0">
-              <AlertTriangle size={14} className="text-red-400" />
-            </div>
-            <h3 className="text-white font-bold text-sm uppercase tracking-wider">
-              Remove Course
-            </h3>
+    <AppPortal>
+      <div
+        className="fixed inset-0 z-[60] flex items-center justify-center bg-[#182B49]/40 p-4"
+        onClick={(e) => e.target === e.currentTarget && !loading && onClose()}
+        onKeyDown={(e) => e.key === "Escape" && !loading && onClose()}
+      >
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="delete-course-title"
+          aria-describedby="delete-course-body"
+          className="w-full max-w-sm border-2 border-[#182B49] bg-white p-6 text-[#182B49] shadow-[8px_8px_0_#F25C78]"
+          style={{ fontFamily: "var(--font-reading), system-ui, sans-serif" }}
+        >
+          <h3 id="delete-course-title" className="text-xl font-bold" style={{ fontFamily: "var(--font-display)" }}>
+            Remove {course.code}?
+          </h3>
+          {/* Says what actually happens: see delete_course in backend/routers/courses.py */}
+          <div id="delete-course-body" className="mt-3 space-y-2 text-[#182B49]/80">
+            <p>This takes it off your course list and deletes the notes you uploaded for it. That can&apos;t be undone.</p>
+            <p className="text-sm text-[#182B49]/65">
+              Your logged mistakes for it are kept. Depending on how the app is set up, its calendar events may be kept too.
+            </p>
           </div>
-          {!loading && (
-            <button
-              onClick={onClose}
-              className="text-white/30 hover:text-white/60 transition-colors -mt-0.5"
-            >
-              <X size={15} />
+
+          {error && <p className="mt-3 text-sm font-bold text-[#C8324F]">{error}</p>}
+
+          <div className="mt-6 flex items-center justify-end gap-3">
+            <button type="button" onClick={onClose} disabled={loading} autoFocus
+                    className={`px-3 py-2 font-bold text-[#182B49]/70 underline-offset-4 hover:underline disabled:opacity-40 ${focusRing}`}>
+              Keep it
             </button>
-          )}
-        </div>
-
-        {/* Body */}
-        <p className="text-white/70 text-sm leading-relaxed mb-1">
-          Are you sure you want to remove{" "}
-          <span className="text-white font-semibold">{course.code}</span>?
-        </p>
-        <p className="text-white/40 text-xs leading-relaxed mb-5">
-          This will delete all synced assignments, calendar events, and uploaded PDFs for this course.
-        </p>
-
-        {error && (
-          <p className="text-red-400 text-xs mb-3 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
-            {error}
-          </p>
-        )}
-
-        {/* Actions */}
-        <div className="flex gap-2">
-          <button
-            onClick={onClose}
-            disabled={loading}
-            className="flex-1 py-2 rounded-lg text-white/40 text-xs font-medium
-              border border-white/10 hover:border-white/25 hover:text-white/60
-              transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleDelete}
-            disabled={loading}
-            className="flex-1 py-2 rounded-lg text-xs font-bold uppercase tracking-wider
-              bg-red-500/80 hover:bg-red-500 text-white transition-colors
-              disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
-          >
-            {loading ? (
-              <>
-                <span className="w-3 h-3 rounded-full border-2 border-white/30 border-t-white animate-spin" />
-                Removing…
-              </>
-            ) : (
-              <>
-                <Trash2 size={11} />
-                Remove
-              </>
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={loading}
+              className={`border-2 border-[#182B49] bg-[#C8324F] px-4 py-2 font-bold text-white transition hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#182B49] disabled:cursor-wait disabled:opacity-60 ${focusRing}`}
+            >
+              {loading ? "Removing…" : `Remove ${course.code}`}
+            </button>
+          </div>
         </div>
       </div>
-    </div>
+    </AppPortal>
   );
 }

@@ -1,0 +1,14 @@
+{
+  "courses": [
+    {
+      "id": "math20c",
+      "code": "MATH 20C",
+      "name": "Multivariable Calculus"
+    },
+    {
+      "id": "cse12",
+      "code": "CSE 12",
+      "name": "Data Structures"
+    }
+  ]
+}
