@@ -1,224 +1,56 @@
 "use client";
 import { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
-import {
-  BookOpen, MessageCircle, FileUp, BarChart2, CalendarDays,
-  ClipboardPaste, Loader2, CheckCircle2, AlertCircle, ArrowRight,
-  Plus, PenLine, X,
-} from "lucide-react";
+import { Plus } from "lucide-react";
 import { useCourse } from "@/lib/CourseContext";
-import { getCalendarEvents, getHomeworkErrors, ingestText, addCalendarEvent } from "@/lib/api";
+import { getCalendarEvents, getHomeworkErrors, ingestText } from "@/lib/api";
 import type { CalendarEvent, IngestResponse } from "@/lib/types";
-import { CALENDAR_EVENT_TYPES, EVENT_COLORS, EVENT_LABELS, isCalendarEventType } from "@/lib/types";
+import { EVENT_COLORS, EVENT_INK, EVENT_LABELS, formatDueTime } from "@/lib/types";
+import StackedLetters from "@/components/ui/StackedLetters";
+import EventFormModal from "@/components/calendar/EventFormModal";
+import { courseColor } from "@/components/calendar/CourseFilter";
+import PageTiles from "@/components/layout/PageTiles";
+import { Geisel } from "@/components/brand/Landmarks";
 
-// ── Quick-link cards ──────────────────────────────────────────────────────
+const displayFont = { fontFamily: "var(--font-display)" };
+const focusRing =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F4FD1]";
+const blueButton =
+  `border-2 border-[#182B49] bg-[#1F4FD1] px-4 py-2 font-bold text-white transition hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#182B49] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:shadow-none ${focusRing}`;
+const shortDay = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric" });
 
-const LINKS = [
-  { href: "/chat",     label: "Chat with TA",  Icon: MessageCircle, desc: "Ask questions — Socratic hints, not answers." },
-  { href: "/upload",   label: "Upload PDFs",   Icon: FileUp,        desc: "Index lecture notes, worksheets, past exams." },
-  { href: "/progress", label: "My Progress",   Icon: BarChart2,     desc: "Review logged errors & recovery plans." },
-  { href: "/calendar", label: "Calendar",      Icon: CalendarDays,  desc: "View all deadlines with Study Pulse." },
-];
+/** Whole calendar days from today (local time) to a YYYY-MM-DD date. */
+function daysFromToday(isoDate: string): number {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((new Date(y, m - 1, d).getTime() - today.getTime()) / 86400000);
+}
 
-// ── Quick Add Modal ───────────────────────────────────────────────────────
+function localDate(isoDate: string): Date {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
 
-function QuickAddModal({
-  courseId,
-  prefill,
-  onSave,
-  onClose,
-}: {
-  courseId:  string;
-  prefill?:  Partial<CalendarEvent>;
-  onSave:    (ev: CalendarEvent) => void;
-  onClose:   () => void;
-}) {
-  const [title,  setTitle]  = useState(prefill?.title  ?? "");
-  const [type,   setType]   = useState(prefill?.type   ?? "EXAM");
-  const [date,   setDate]   = useState(prefill?.due_date && prefill.due_date !== "TBD" ? prefill.due_date : "");
-  const [weight, setWeight] = useState(prefill?.weight ?? 0);
-  const [saving, setSaving] = useState(false);
-  const [err,    setErr]    = useState("");
-
-  const handleSave = async () => {
-    if (!title.trim()) { setErr("Title is required."); return; }
-    setSaving(true);
-    setErr("");
-    try {
-      const ev = await addCalendarEvent(courseId, {
-        title: title.trim(),
-        type,
-        due_date: date || "TBD",
-        weight,
-        description: prefill?.description ?? "",
-      });
-      onSave(ev);
-      onClose();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Save failed");
-    } finally {
-      setSaving(false);
-    }
-  };
-
+function Loading({ label }: { label: string }) {
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="bg-[#182B49] border border-white/10 rounded-2xl p-5 w-[340px] shadow-2xl">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-white text-sm font-bold uppercase tracking-wider">
-            {prefill ? "Confirm Draft Event" : "Add Event Manually"}
-          </h3>
-          <button onClick={onClose} className="text-white/30 hover:text-white/60">
-            <X size={14} />
-          </button>
-        </div>
-
-        {prefill && (
-          <p className="text-[11px] text-amber-400/80 mb-3 leading-relaxed">
-            The AI found this event but couldn&apos;t confirm the date. Set it below to save it to your calendar.
-          </p>
-        )}
-
-        <div className="space-y-2.5">
-          <input
-            autoFocus
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Event title"
-            className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm
-              placeholder:text-white/25 focus:outline-none focus:border-[#C69214]/50"
-          />
-          <div className="flex gap-2">
-            <select
-              value={type}
-              onChange={(e) => {
-                const value = e.target.value;
-                if (isCalendarEventType(value)) setType(value);
-              }}
-              className="flex-1 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none"
-            >
-              {CALENDAR_EVENT_TYPES.map((t) => (
-                <option key={t} value={t} className="bg-[#182B49]">{t}</option>
-              ))}
-            </select>
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="flex-1 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm
-                focus:outline-none focus:border-[#C69214]/50"
-            />
-          </div>
-          <div className="flex items-center gap-2">
-            <label className="text-white/35 text-xs shrink-0">Grade %</label>
-            <input
-              type="number" min={0} max={100} value={weight}
-              onChange={(e) => setWeight(Number(e.target.value))}
-              className="w-20 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none"
-            />
-          </div>
-        </div>
-
-        {err && <p className="text-red-400/80 text-[11px] mt-2">{err}</p>}
-
-        <div className="flex gap-2 mt-4">
-          <button
-            onClick={onClose}
-            className="flex-1 py-2 rounded-lg text-white/40 text-xs font-medium border border-white/10 hover:border-white/25 transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleSave}
-            disabled={!title.trim() || saving}
-            className="flex-1 py-2 rounded-lg text-[#0F1D30] text-xs font-bold uppercase tracking-wider disabled:opacity-40 transition-opacity"
-            style={{ background: "linear-gradient(45deg,#C69214,#E8B84B)" }}
-          >
-            {saving ? <Loader2 size={12} className="animate-spin mx-auto" /> : "Save"}
-          </button>
-        </div>
-      </div>
+    <div className="flex gap-1.5 py-2" aria-label={label}>
+      <span className="h-2.5 w-2.5 animate-bounce bg-[#182B49] [animation-delay:0ms]" />
+      <span className="h-2.5 w-2.5 animate-bounce bg-[#1F4FD1] [animation-delay:150ms]" />
+      <span className="h-2.5 w-2.5 animate-bounce bg-[#FFCD00] [animation-delay:300ms]" />
     </div>
   );
 }
 
-// ── Draft Review Banner ───────────────────────────────────────────────────
-
-function DraftReviewBanner({
-  drafts,
-  courseId,
-  onConfirm,
-  onDismiss,
-}: {
-  drafts:    CalendarEvent[];
-  courseId:  string;
-  onConfirm: (ev: CalendarEvent) => void;
-  onDismiss: (id: string) => void;
-}) {
-  const [editing, setEditing] = useState<CalendarEvent | null>(null);
-
-  return (
-    <>
-      <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3.5 space-y-2">
-        <div className="flex items-center gap-2 mb-1">
-          <PenLine size={13} className="text-amber-400" />
-          <span className="text-amber-400 text-xs font-semibold uppercase tracking-wider">
-            {drafts.length} Draft{drafts.length !== 1 ? "s" : ""} Need a Date
-          </span>
-          <span className="text-white/25 text-[10px]">— the AI found these but couldn&apos;t confirm the date</span>
-        </div>
-        {drafts.map((draft) => (
-          <div
-            key={draft.id}
-            className="flex items-center justify-between gap-3 bg-white/3 rounded-lg px-3 py-2 border border-white/8"
-          >
-            <div className="flex-1 min-w-0">
-              <p className="text-white/80 text-xs font-medium truncate">{draft.title}</p>
-              <p className="text-[10px] text-amber-400/60 mt-0.5">Date: TBD</p>
-            </div>
-            <div className="flex gap-1.5 shrink-0">
-              <button
-                onClick={() => setEditing(draft)}
-                className="px-2.5 py-1 rounded-md text-[10px] font-semibold text-[#0F1D30] uppercase tracking-wide"
-                style={{ background: "linear-gradient(45deg,#C69214,#E8B84B)" }}
-              >
-                Set Date
-              </button>
-              <button
-                onClick={() => onDismiss(draft.id)}
-                className="px-2 py-1 rounded-md text-[10px] text-white/30 hover:text-white/60 border border-white/10"
-              >
-                Skip
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {editing && (
-        <QuickAddModal
-          courseId={courseId}
-          prefill={editing}
-          onSave={(ev) => { onConfirm(ev); setEditing(null); }}
-          onClose={() => setEditing(null)}
-        />
-      )}
-    </>
-  );
-}
-
-// ── Smart Ingest panel ─────────────────────────────────────────────────────
+// ── Paste deadlines (Smart Ingest) ────────────────────────────────────────
 
 function IngestPanel({
   courseId,
   onNewEvents,
   onDraftEvents,
 }: {
-  courseId:      string;
-  onNewEvents:   (events: CalendarEvent[]) => void;
+  courseId: string;
+  onNewEvents: (events: CalendarEvent[]) => void;
   onDraftEvents: (drafts: CalendarEvent[]) => void;
 }) {
   const [text,   setText]   = useState("");
@@ -232,173 +64,152 @@ function IngestPanel({
     try {
       const res: IngestResponse = await ingestText(text, courseId, "scraped");
       const drafts = res.draft_events ?? [];
-
-      if (res.events_extracted > 0 || drafts.length > 0) {
-        setStatus("ok");
-        const parts = [];
-        if (res.events_extracted > 0)
-          parts.push(`${res.events_extracted} event${res.events_extracted !== 1 ? "s" : ""} saved`);
-        if (drafts.length > 0)
-          parts.push(`${drafts.length} draft${drafts.length !== 1 ? "s" : ""} need a date`);
-        setMsg(parts.join(" · "));
-        if (res.events.length)  onNewEvents(res.events);
-        if (drafts.length)      onDraftEvents(drafts);
-      } else {
-        setStatus("ok");
-        setMsg("No structured events found — try pasting a section with dates.");
-      }
+      const parts: string[] = [];
+      if (res.events_extracted > 0)
+        parts.push(`${res.events_extracted} event${res.events_extracted !== 1 ? "s" : ""} added to your calendar`);
+      if (drafts.length > 0)
+        parts.push(`${drafts.length} found without a date (below)`);
+      setStatus("ok");
+      setMsg(parts.length ? `${parts.join(", ")}.` : "No dated events found. Try pasting the part of the page that lists dates.");
+      if (res.events.length) onNewEvents(res.events);
+      if (drafts.length) onDraftEvents(drafts);
       setText("");
     } catch (e) {
       setStatus("error");
-      setMsg(e instanceof Error ? e.message : "Ingest failed");
+      setMsg(e instanceof Error ? `That didn't work: ${e.message}. Check that the backend and Ollama are running.` : "That didn't work. Try again.");
     }
   };
 
   return (
-    <div className="rounded-xl border border-white/10 bg-white/3 p-4">
-      <div className="flex items-center gap-2 mb-3">
-        <ClipboardPaste size={15} className="text-[#C69214]" />
-        <span className="text-white/80 text-xs font-semibold uppercase tracking-wider">Smart Ingest</span>
-        <span className="text-white/25 text-[10px] ml-1">— paste Canvas text or use the Chrome extension</span>
-      </div>
-
+    <section className="border-2 border-[#182B49] bg-white p-5 shadow-[6px_6px_0_#FFCD00]" aria-labelledby="ingest-title">
+      <h2 id="ingest-title" className="text-xl font-bold" style={displayFont}>Paste in deadlines</h2>
+      <p className="mt-1 max-w-[70ch] text-[#182B49]/75">
+        Paste a syllabus or a Canvas page and the dates go onto your calendar. On a Canvas Assignments page, the
+        Chrome extension is more exact: it imports each assignment&apos;s real due time.
+      </p>
+      <label htmlFor="ingest-text" className="sr-only">Text to find dates in</label>
       <textarea
+        id="ingest-text"
         value={text}
         onChange={(e) => { setText(e.target.value); setStatus("idle"); }}
-        placeholder={
-          "Paste your syllabus or Canvas page text here…\n\n" +
-          "The AI will extract deadlines, exams, and assignments\n" +
-          "and add them to your Triton Calendar automatically."
-        }
+        placeholder={"Week 3: Unit 1 reflection due Fri Oct 2\nMidterm: Tue Nov 3 in class\n…"}
         rows={6}
-        className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-white/80
-          text-xs placeholder:text-white/20 focus:outline-none focus:border-[#C69214]/40 resize-none font-mono leading-relaxed"
+        className="mt-4 w-full resize-y border-2 border-[#182B49] bg-[#F5F7FC] px-3 py-2.5 font-mono text-sm leading-relaxed text-[#182B49] placeholder:text-[#182B49]/40 focus:outline-none focus-visible:bg-[#FFFBEA]"
       />
-
-      <div className="flex items-center justify-between mt-2.5 gap-3">
-        <div className="flex items-center gap-1.5 min-w-0">
-          {status === "ok" && (
-            <><CheckCircle2 size={13} className="text-emerald-400 shrink-0" />
-            <span className="text-emerald-400/80 text-[11px] truncate">{msg}</span></>
-          )}
-          {status === "error" && (
-            <><AlertCircle size={13} className="text-red-400 shrink-0" />
-            <span className="text-red-400/80 text-[11px] truncate">{msg}</span></>
-          )}
-        </div>
-        <button
-          onClick={handleIngest}
-          disabled={!text.trim() || status === "loading"}
-          className="shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-lg text-[11px] font-bold
-            uppercase tracking-wider text-[#0F1D30] disabled:opacity-40 transition-opacity"
-          style={{ background: "linear-gradient(45deg,#C69214,#E8B84B)" }}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <p
+          role="status"
+          className={`min-w-0 text-sm font-bold ${status === "error" ? "text-[#C8324F]" : "text-[#182B49]/75"}`}
         >
-          {status === "loading" ? <Loader2 size={12} className="animate-spin" /> : "Extract Events"}
+          {status === "loading" ? "Reading it…" : msg}
+        </p>
+        <button type="button" onClick={handleIngest} disabled={!text.trim() || status === "loading"} className={blueButton}>
+          {status === "loading" ? "Finding dates…" : "Find the dates"}
         </button>
       </div>
-    </div>
+    </section>
   );
 }
 
-// ── Upcoming events strip ──────────────────────────────────────────────────
+// ── Events found without a date ────────────────────────────────────────────
 
-/** Whole calendar days from today (local time) to a YYYY-MM-DD date. */
-function daysFromToday(isoDate: string): number {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return Math.round((new Date(y, m - 1, d).getTime() - today.getTime()) / 86400000);
+function DraftReview({
+  drafts,
+  courseId,
+  onConfirm,
+  onDismiss,
+}: {
+  drafts: CalendarEvent[];
+  courseId: string;
+  onConfirm: (ev: CalendarEvent) => void;
+  onDismiss: (id: string) => void;
+}) {
+  const [editing, setEditing] = useState<CalendarEvent | null>(null);
+
+  return (
+    <section className="border-2 border-[#182B49] bg-white p-5 shadow-[6px_6px_0_#F25C78]" aria-labelledby="drafts-title">
+      <h2 id="drafts-title" className="text-lg font-bold" style={displayFont}>
+        {drafts.length} {drafts.length === 1 ? "needs" : "need"} a date
+      </h2>
+      <p className="mt-1 text-sm text-[#182B49]/70">These were in what you pasted, but without a clear date.</p>
+      <ul className="mt-3">
+        {drafts.map((draft) => (
+          <li key={draft.id} className="flex items-center justify-between gap-3 border-t-2 border-[#182B49]/10 py-2.5 first:border-t-0">
+            <span className="min-w-0 truncate font-bold">{draft.title}</span>
+            <span className="flex shrink-0 gap-2">
+              <button type="button" onClick={() => setEditing(draft)} className={`${blueButton} px-3 py-1 text-sm`}>
+                Set date
+              </button>
+              <button type="button" onClick={() => onDismiss(draft.id)}
+                      className={`px-2 py-1 text-sm font-bold text-[#182B49]/65 underline-offset-4 hover:underline ${focusRing}`}>
+                Skip
+              </button>
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      {editing && (
+        <EventFormModal
+          courseId={courseId}
+          prefill={editing}
+          onSave={(ev) => { onConfirm(ev); setEditing(null); }}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </section>
+  );
 }
 
-function UpcomingEvents({
-  events,
-  courseId,
-  onManualAdd,
-}: {
-  events:       CalendarEvent[];
-  courseId:     string;
-  onManualAdd:  (ev: CalendarEvent) => void;
-}) {
-  const [showAdd, setShowAdd] = useState(false);
+// ── Coming up ──────────────────────────────────────────────────────────────
 
+function ComingUp({ events, courseId, onManualAdd }: { events: CalendarEvent[]; courseId: string; onManualAdd: (ev: CalendarEvent) => void }) {
+  const [showAdd, setShowAdd] = useState(false);
   const upcoming = events
     .filter((e) => e.due_date && e.due_date !== "TBD" && !e.completed && daysFromToday(e.due_date) >= 0)
     .sort((a, b) => a.due_date.localeCompare(b.due_date))
-    .slice(0, 5);
-
-  if (upcoming.length === 0) {
-    return (
-      <>
-        {/* Fix 4: "Add Manually" fallback when no events exist */}
-        <div className="flex flex-col items-center gap-3 py-5">
-          <p className="text-white/20 text-xs text-center">
-            No upcoming events yet.
-          </p>
-          <button
-            onClick={() => setShowAdd(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-white/15
-              hover:border-[#C69214]/40 text-white/35 hover:text-[#E8B84B] text-[11px] transition-colors"
-          >
-            <Plus size={12} /> Add Manually
-          </button>
-        </div>
-
-        {showAdd && (
-          <QuickAddModal
-            courseId={courseId}
-            onSave={(ev) => { onManualAdd(ev); setShowAdd(false); }}
-            onClose={() => setShowAdd(false)}
-          />
-        )}
-      </>
-    );
-  }
+    .slice(0, 6);
 
   return (
     <>
-      <div className="space-y-1.5">
-        {upcoming.map((ev) => {
-          const color     = EVENT_COLORS[ev.type] ?? "#888";
-          const daysUntil = daysFromToday(ev.due_date);
-          return (
-            <div
-              key={ev.id}
-              className="flex items-center gap-3 px-3 py-2 rounded-lg"
-              style={{ background: color + "0D", borderLeft: `2px solid ${color}` }}
-            >
-              <div className="flex-1 min-w-0">
-                <p className="text-white/80 text-xs font-medium truncate">{ev.title}</p>
-                <p className="text-[10px] mt-0.5" style={{ color }}>
-                  {EVENT_LABELS[ev.type]}
-                  {ev.weight > 0 && <span className="text-white/30 ml-1">· {ev.weight}%</span>}
-                </p>
-              </div>
-              <div className="text-right shrink-0">
-                <p className="text-white/50 text-[10px]">{ev.due_date}</p>
-                <p
-                  className="text-[10px] font-semibold mt-0.5"
-                  style={{ color: daysUntil <= 7 ? "#EF4444" : daysUntil <= 14 ? "#C69214" : "#ffffff44" }}
-                >
-                  {daysUntil <= 0 ? "Today" : `${daysUntil}d`}
-                </p>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      {upcoming.length === 0 ? (
+        <p className="text-[#182B49]/70">Nothing coming up. Paste in deadlines above, or add one by hand.</p>
+      ) : (
+        <ol>
+          {upcoming.map((ev) => {
+            const days = daysFromToday(ev.due_date);
+            const time = formatDueTime(ev);
+            return (
+              <li key={ev.id} className="grid grid-cols-[6.5rem_1fr] gap-3 border-t-2 border-[#182B49]/10 py-2.5 first:border-t-0">
+                <span className={days <= 3 ? "font-bold text-[#C8324F]" : "text-[#182B49]/70"}>
+                  {days === 0 ? "Today" : days === 1 ? "Tomorrow" : shortDay.format(localDate(ev.due_date))}
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate font-bold">{ev.title}</span>
+                  <span className="mt-0.5 flex flex-wrap items-center gap-2 text-sm text-[#182B49]/65">
+                    <span className="px-1.5 text-xs font-bold" style={{ background: EVENT_COLORS[ev.type], color: EVENT_INK[ev.type] }}>
+                      {EVENT_LABELS[ev.type]}
+                    </span>
+                    {time && <span>{time}</span>}
+                    {ev.weight > 0 && <span>{ev.weight}% of your grade</span>}
+                  </span>
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
 
-      {/* Always show add button below the list too */}
       <button
+        type="button"
         onClick={() => setShowAdd(true)}
-        className="mt-2 w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg
-          border border-dashed border-white/10 hover:border-[#C69214]/30
-          text-white/20 hover:text-[#E8B84B] text-[10px] transition-colors"
+        className={`mt-3 flex w-full items-center justify-center gap-1.5 border-2 border-dashed border-[#182B49]/40 py-2 font-bold text-[#182B49]/70 transition hover:border-[#1F4FD1] hover:bg-white hover:text-[#1F4FD1] ${focusRing}`}
       >
-        <Plus size={11} /> Add manually
+        <Plus size={16} strokeWidth={2.5} /> Add one by hand
       </button>
 
       {showAdd && (
-        <QuickAddModal
+        <EventFormModal
           courseId={courseId}
           onSave={(ev) => { onManualAdd(ev); setShowAdd(false); }}
           onClose={() => setShowAdd(false)}
@@ -416,7 +227,8 @@ export default function CoursePage() {
   const urlCourseId = typeof params.courseId === "string" ? params.courseId : "";
 
   const { courses, triggerRefresh } = useCourse();
-  const course = courses.find((c) => c.id === urlCourseId);
+  const courseIndex = courses.findIndex((c) => c.id === urlCourseId);
+  const course = courses[courseIndex];
 
   const [events,        setEvents]        = useState<CalendarEvent[]>([]);
   const [draftEvents,   setDraftEvents]   = useState<CalendarEvent[]>([]);
@@ -442,149 +254,103 @@ export default function CoursePage() {
 
   useEffect(() => { loadData(); }, [loadData]);
 
-  // ── Event list mutations ─────────────────────────────────────────────
   const handleNewEvents = (evs: CalendarEvent[]) => {
     setEvents((prev) => [...prev, ...evs]);
     triggerRefresh();
   };
   const handleDraftEvents = (evs: CalendarEvent[]) => setDraftEvents((prev) => [...prev, ...evs]);
-
   const handleDraftConfirm = (ev: CalendarEvent) => {
     setDraftEvents((prev) => prev.filter((d) => d.title !== ev.title));
     setEvents((prev) => [...prev, ev]);
     triggerRefresh();
   };
-
-  const handleDraftDismiss = (id: string) =>
-    setDraftEvents((prev) => prev.filter((d) => d.id !== id));
-
+  const handleDraftDismiss = (id: string) => setDraftEvents((prev) => prev.filter((d) => d.id !== id));
   const handleManualAdd = (ev: CalendarEvent) => {
     setEvents((prev) => [...prev, ev]);
     triggerRefresh();
   };
 
-  // Unknown course guard
+  const pageShell = "relative h-full overflow-y-auto bg-[var(--page)] text-[#182B49]";
+  const pageFont = { fontFamily: "var(--font-reading), system-ui, sans-serif" };
+
+  // Unknown course
   if (!course && courses.length > 0) {
     return (
-      <div className="flex flex-col items-center justify-center h-full bg-[#0F1D30] gap-4">
-        <p className="text-white/40 text-sm">
-          Course not found: <code className="text-[#C69214]">{urlCourseId}</code>
-        </p>
-        <button onClick={() => router.push("/home")} className="text-[#E8B84B] text-xs underline underline-offset-2">
-          Back to Home
-        </button>
+      <div className={pageShell} style={pageFont}>
+        <div className="mx-auto max-w-3xl px-5 pt-24 sm:px-10">
+          <h1 className="text-3xl font-bold" style={displayFont}>That course isn&apos;t on your list.</h1>
+          <p className="mt-3 text-[#182B49]/75">
+            There&apos;s no course called <code className="bg-white px-1.5 font-bold">{urlCourseId}</code> for your account.
+            Add it from the menu, or go back home.
+          </p>
+          <button type="button" onClick={() => router.push("/home")} className={`mt-6 ${blueButton}`}>Back to home</button>
+        </div>
       </div>
     );
   }
 
-  const upcomingCount = events.filter((e) => {
+  const code = course?.code ?? urlCourseId.replace(/_/g, " ").toUpperCase();
+  const dueSoon = events.filter((e) => {
     if (!e.due_date || e.due_date === "TBD" || e.completed) return false;
     const days = daysFromToday(e.due_date);
     return days >= 0 && days <= 14;
   }).length;
 
   return (
-    <div className="flex flex-col h-full bg-[#0F1D30] overflow-y-auto">
-
-      {/* Hero header */}
-      <div className="shrink-0 px-6 pt-6 pb-4 border-b border-white/10">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <BookOpen size={16} className="text-[#C69214]" />
-              <span className="text-[#C69214]/70 text-[11px] uppercase tracking-widest font-semibold">Course Hub</span>
-            </div>
-            <h1 className="text-2xl font-bold text-white tracking-tight">
-              {course?.code ?? urlCourseId.toUpperCase()}
+    <div className={pageShell} style={pageFont}>
+      <div className="relative mx-auto max-w-6xl px-5 pb-16 pt-20 sm:px-10">
+        {/* ── Header ───────────────────────────────────────────── */}
+        <div className="group flex flex-wrap items-end justify-between gap-6">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-sm font-bold text-[#182B49]/60">
+              <span
+                className="h-3 w-3 outline outline-1 outline-[#182B49]/50"
+                style={{ background: courseColor(Math.max(courseIndex, 0)) }}
+                aria-hidden="true"
+              />
+              Course hub
+            </p>
+            <h1 className="mt-1 text-[clamp(2.25rem,6vw,4rem)] font-bold leading-[1.05] tracking-tight" style={displayFont}>
+              <StackedLetters text={code} />
             </h1>
-            {course?.name && <p className="text-white/40 text-sm mt-0.5">{course.name}</p>}
+            {course?.name && course.name !== course.code && (
+              <p className="mt-1 text-xl text-[#182B49]/75">{course.name}</p>
+            )}
+            <p className="mt-3 text-lg text-[#182B49]/75">
+              {eventsLoading
+                ? " "
+                : `${events.length} event${events.length === 1 ? "" : "s"} on the calendar, ${dueSoon} due in the next 14 days, ${errorCount} open mistake${errorCount === 1 ? "" : "s"}.`}
+            </p>
           </div>
-
-          <div className="flex gap-3 shrink-0 mt-1">
-            {[
-              { label: "Events",     value: events.length,   color: "rgba(255,255,255,0.7)" },
-              { label: "Due in 14d", value: upcomingCount,   color: upcomingCount > 0 ? "#C69214" : "rgba(255,255,255,0.3)" },
-              { label: "Unresolved", value: errorCount,      color: errorCount > 0 ? "#EF4444" : "rgba(255,255,255,0.3)" },
-            ].map(({ label, value, color }, i) => (
-              <div key={label} className="flex items-center gap-3">
-                {i > 0 && <div className="w-px h-6 bg-white/10" />}
-                <div className="text-center">
-                  <p className="text-lg font-bold leading-none" style={{ color }}>
-                    {eventsLoading ? "—" : value}
-                  </p>
-                  <p className="text-[10px] text-white/30 mt-0.5">{label}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <div className="flex-1 px-6 py-5 grid grid-cols-1 lg:grid-cols-2 gap-5 content-start">
-
-        {/* Smart Ingest */}
-        <div className="lg:col-span-2">
-          <IngestPanel
-            courseId={urlCourseId}
-            onNewEvents={handleNewEvents}
-            onDraftEvents={handleDraftEvents}
-          />
+          <Geisel size={104} className="hidden shrink-0 sm:block" />
         </div>
 
-        {/* Draft review banner — spans full width when drafts exist */}
-        {draftEvents.length > 0 && (
-          <div className="lg:col-span-2">
-            <DraftReviewBanner
-              drafts={draftEvents}
-              courseId={urlCourseId}
-              onConfirm={handleDraftConfirm}
-              onDismiss={handleDraftDismiss}
-            />
-          </div>
-        )}
-
-        {/* Upcoming events */}
-        <div className="rounded-xl border border-white/10 bg-white/3 p-4">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <CalendarDays size={14} className="text-[#C69214]" />
-              <span className="text-white/70 text-xs font-semibold uppercase tracking-wider">Upcoming</span>
-            </div>
-            <button
-              onClick={() => router.push("/calendar")}
-              className="flex items-center gap-1 text-[10px] text-white/25 hover:text-[#E8B84B] transition-colors"
-            >
-              Full calendar <ArrowRight size={11} />
-            </button>
-          </div>
-
-          {eventsLoading
-            ? <div className="h-20 flex items-center justify-center"><Loader2 size={16} className="text-white/20 animate-spin" /></div>
-            : <UpcomingEvents events={events} courseId={urlCourseId} onManualAdd={handleManualAdd} />
-          }
+        {/* ── Paste in deadlines, then any drafts ───────────────── */}
+        <div className="mt-10 space-y-6">
+          <IngestPanel courseId={urlCourseId} onNewEvents={handleNewEvents} onDraftEvents={handleDraftEvents} />
+          {draftEvents.length > 0 && (
+            <DraftReview drafts={draftEvents} courseId={urlCourseId} onConfirm={handleDraftConfirm} onDismiss={handleDraftDismiss} />
+          )}
         </div>
 
-        {/* Quick links */}
-        <div className="rounded-xl border border-white/10 bg-white/3 p-4">
-          <div className="flex items-center gap-2 mb-3">
-            <span className="text-white/70 text-xs font-semibold uppercase tracking-wider">Quick Links</span>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            {LINKS.map(({ href, label, Icon, desc }) => (
-              <button
-                key={href}
-                onClick={() => router.push(href)}
-                className="flex flex-col items-start gap-1.5 p-3 rounded-lg border border-white/8
-                  bg-white/3 hover:bg-white/6 hover:border-[#C69214]/30 transition-all text-left group"
-              >
-                <Icon size={16} className="text-[#C69214]/70 group-hover:text-[#C69214] transition-colors" />
-                <span className="text-white/70 text-xs font-medium group-hover:text-white/90 transition-colors">{label}</span>
-                <span className="text-white/25 text-[10px] leading-relaxed">{desc}</span>
+        {/* ── Coming up + go to ─────────────────────────────────── */}
+        <div className="mt-12 grid gap-10 lg:grid-cols-[3fr_2fr]">
+          <section aria-labelledby="upcoming-title">
+            <div className="mb-3 flex items-baseline justify-between gap-3">
+              <h2 id="upcoming-title" className="text-xl font-bold" style={displayFont}>Coming up</h2>
+              <button type="button" onClick={() => router.push("/calendar")}
+                      className={`text-sm font-bold text-[#1F4FD1] underline-offset-4 hover:underline ${focusRing}`}>
+                Open the calendar
               </button>
-            ))}
-          </div>
-        </div>
+            </div>
+            {eventsLoading ? <Loading label="Loading events" /> : <ComingUp events={events} courseId={urlCourseId} onManualAdd={handleManualAdd} />}
+          </section>
 
+          <section aria-labelledby="goto-title">
+            <h2 id="goto-title" className="mb-3 text-xl font-bold" style={displayFont}>Go to</h2>
+            <PageTiles only={["/chat", "/calendar", "/upload", "/progress"]} />
+          </section>
+        </div>
       </div>
     </div>
   );

@@ -1,9 +1,16 @@
 "use client";
 import { useState } from "react";
-import { Loader2, GraduationCap, Mail, Lock } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { isSupabaseConfigured } from "@/lib/supabase";
+import Logo from "@/components/brand/Logo";
+import KingTriton from "@/components/home/KingTriton";
 
+const field =
+  "w-full border-2 border-[#182B49] bg-white px-3 py-2.5 text-[#182B49] placeholder:text-[#182B49]/40 focus:outline-none focus-visible:bg-[#FFFBEA]";
+const focusRing =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F4FD1]";
+
+/** Full-screen sign-in / sign-up, shown whenever Supabase is configured and nobody is signed in. */
 export default function AuthModal() {
   const { signIn, signUp } = useAuth();
   const [tab,      setTab]      = useState<"signin" | "signup">("signin");
@@ -19,113 +26,91 @@ export default function AuthModal() {
     e.preventDefault();
     setError(null);
     setLoading(true);
-    const err = tab === "signin"
-      ? await signIn(email, password)
-      : await signUp(email, password);
+    const err = tab === "signin" ? await signIn(email, password) : await signUp(email, password);
     setLoading(false);
-    if (err) {
-      setError(err);
-    } else if (tab === "signup") {
-      setSuccess(true);
-    }
+    if (err) setError(err);
+    else if (tab === "signup") setSuccess(true);
   };
 
+  const switchTo = (t: "signin" | "signup") => { setTab(t); setError(null); setSuccess(false); };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1D30]/90 backdrop-blur-sm">
-      <div className="w-full max-w-sm mx-4 rounded-2xl border border-[#C69214]/30 bg-[#182B49] shadow-2xl shadow-black/50 overflow-hidden">
+    <div
+      className="fixed inset-0 z-[70] overflow-y-auto bg-[#F5F7FC] text-[#182B49]"
+      style={{ fontFamily: "var(--font-reading), system-ui, sans-serif" }}
+    >
+      <div className="mx-auto flex min-h-full max-w-md flex-col justify-center px-5 py-12">
+        <Logo size={40} />
 
-        {/* Header */}
-        <div className="bg-gradient-to-r from-[#182B49] to-[#1F3A63] px-6 pt-6 pb-4 border-b border-[#C69214]/20">
-          <div className="flex items-center gap-3 mb-1">
-            <div className="w-9 h-9 rounded-full bg-[#C69214]/20 flex items-center justify-center">
-              <GraduationCap size={18} className="text-[#E8B84B]" />
-            </div>
-            <div>
-              <h1 className="text-white font-bold text-base leading-tight">UCSD Course Agent</h1>
-              <p className="text-white/40 text-xs">Sync your progress across devices</p>
-            </div>
+        <div className="mt-8 flex items-end gap-3">
+          <span className="shrink-0 border-2 border-[#182B49] bg-[#1F4FD1] shadow-[4px_4px_0_#FFCD00]" aria-hidden="true">
+            <KingTriton bust size={64} />
+          </span>
+          <p className="mb-1 font-bold leading-snug">
+            {tab === "signin" ? "Welcome back. Sign in to pick up where you left off." : "New here? Make an account and I'll be your TA."}
+          </p>
+        </div>
+
+        <div className="mt-6 border-2 border-[#182B49] bg-white shadow-[8px_8px_0_#FFCD00]">
+          {/* Sign in / create account */}
+          <div className="flex border-b-2 border-[#182B49]" role="tablist" aria-label="Account">
+            {(["signin", "signup"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                role="tab"
+                aria-selected={tab === t}
+                onClick={() => switchTo(t)}
+                className={`flex-1 border-r-2 border-[#182B49] py-3 font-bold transition-colors last:border-r-0 ${focusRing}
+                  ${tab === t ? "bg-[#FFCD00] text-[#182B49]" : "bg-white text-[#182B49]/60 hover:text-[#182B49]"}`}
+              >
+                {t === "signin" ? "Sign in" : "Create account"}
+              </button>
+            ))}
           </div>
-        </div>
 
-        {/* Tabs */}
-        <div className="flex border-b border-white/10">
-          {(["signin", "signup"] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => { setTab(t); setError(null); setSuccess(false); }}
-              className={`flex-1 py-2.5 text-xs font-semibold uppercase tracking-widest transition-colors ${
-                tab === t
-                  ? "text-[#E8B84B] border-b-2 border-[#C69214]"
-                  : "text-white/40 hover:text-white/60"
-              }`}
-            >
-              {t === "signin" ? "Sign In" : "Create Account"}
-            </button>
-          ))}
-        </div>
-
-        {/* Form */}
-        <div className="p-6">
-          {success ? (
-            <div className="text-center py-4">
-              <p className="text-green-400 text-sm font-medium">Account created!</p>
-              <p className="text-white/50 text-xs mt-1">Check your email to confirm, then sign in.</p>
-              <button
-                onClick={() => { setTab("signin"); setSuccess(false); }}
-                className="mt-4 text-[#C69214] text-sm underline"
-              >
-                Back to Sign In
-              </button>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-white/50 uppercase tracking-widest mb-1.5">
-                  Email
-                </label>
-                <div className="relative">
-                  <Mail size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/30" />
-                  <input
-                    type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@ucsd.edu" required
-                    className="w-full bg-white/5 border border-white/15 text-white/90 placeholder:text-white/25 rounded-lg pl-9 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#C69214]/40 focus:border-[#C69214]/50"
-                  />
-                </div>
+          <div className="p-6">
+            {success ? (
+              <div role="status">
+                <h1 className="text-xl font-bold" style={{ fontFamily: "var(--font-display)" }}>Check your email</h1>
+                <p className="mt-2 text-[#182B49]/75">Confirm your address from the email we sent, then sign in.</p>
+                <button type="button" onClick={() => switchTo("signin")}
+                        className={`mt-5 font-bold text-[#1F4FD1] underline underline-offset-4 ${focusRing}`}>
+                  Back to sign in
+                </button>
               </div>
-
-              <div>
-                <label className="block text-xs font-medium text-white/50 uppercase tracking-widest mb-1.5">
-                  Password
-                </label>
-                <div className="relative">
-                  <Lock size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/30" />
-                  <input
-                    type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••" required minLength={6}
-                    className="w-full bg-white/5 border border-white/15 text-white/90 placeholder:text-white/25 rounded-lg pl-9 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#C69214]/40 focus:border-[#C69214]/50"
-                  />
+            ) : (
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <h1 className="sr-only">{tab === "signin" ? "Sign in to Triton TA" : "Create a Triton TA account"}</h1>
+                <div>
+                  <label htmlFor="auth-email" className="mb-1 block text-sm font-bold text-[#182B49]/75">Email</label>
+                  <input id="auth-email" type="email" autoComplete="email" value={email} required
+                         onChange={(e) => setEmail(e.target.value)} placeholder="you@ucsd.edu" className={field} />
                 </div>
-              </div>
+                <div>
+                  <label htmlFor="auth-password" className="mb-1 block text-sm font-bold text-[#182B49]/75">Password</label>
+                  <input id="auth-password" type="password" value={password} required minLength={6}
+                         autoComplete={tab === "signin" ? "current-password" : "new-password"}
+                         onChange={(e) => setPassword(e.target.value)} className={field} />
+                  {tab === "signup" && <p className="mt-1 text-sm text-[#182B49]/60">At least 6 characters.</p>}
+                </div>
 
-              {error && (
-                <p className="text-red-400 text-xs bg-red-900/20 border border-red-800/30 rounded-lg px-3 py-2">
-                  {error}
+                {error && <p role="alert" className="text-sm font-bold text-[#C8324F]">{error}</p>}
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className={`w-full border-2 border-[#182B49] bg-[#1F4FD1] py-2.5 font-bold text-white transition hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#182B49] disabled:cursor-wait disabled:opacity-60 ${focusRing}`}
+                >
+                  {loading ? (tab === "signin" ? "Signing in…" : "Creating account…") : tab === "signin" ? "Sign in" : "Create account"}
+                </button>
+
+                <p className="text-sm text-[#182B49]/60">
+                  Your courses, calendar and notes are saved to your account, and only you can see them.
                 </p>
-              )}
-
-              <button
-                type="submit" disabled={loading}
-                className="w-full py-2.5 rounded-lg bg-gradient-to-r from-[#C69214] to-[#E8B84B] text-[#0F1D30] font-bold text-sm hover:from-[#E8B84B] hover:to-[#C69214] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
-              >
-                {loading && <Loader2 size={14} className="animate-spin" />}
-                {tab === "signin" ? "Sign In" : "Create Account"}
-              </button>
-
-              <p className="text-center text-white/25 text-xs">
-                Your data syncs across all your devices via Supabase.
-              </p>
-            </form>
-          )}
+              </form>
+            )}
+          </div>
         </div>
       </div>
     </div>

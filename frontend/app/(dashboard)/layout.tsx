@@ -166,7 +166,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <CourseContext.Provider value={{ courseId, courses, currentCourse, refreshKey, triggerRefresh }}>
       <div
-        className={`${display.variable} ${reading.variable} relative h-screen bg-[#0F1D30]`}
+        id="app-root"
+        className={`${display.variable} ${reading.variable} relative h-screen bg-[#F5F7FC]`}
         style={{ ["--page" as string]: "#F5F7FC" }}
       >
         {/* The menu stays out of the way: hover (or tap) the tab in the corner to slide it in. */}
