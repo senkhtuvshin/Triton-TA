@@ -21,9 +21,13 @@ export interface ConversationMessage {
   content: string;
 }
 
+/** What the backend says an answer was based on. */
+export type AnswerBasis = "notes" | "calendar" | "general" | "no_materials";
+
 export interface ChatMessage extends ConversationMessage {
   id: string;
   sources?: SourceCitation[];
+  basis?: AnswerBasis;
   timestamp: Date;
   streaming?: boolean;
 }
@@ -239,11 +243,20 @@ export interface IngestResponse {
 
 /** Visual colour per event type for the calendar UI. */
 export const EVENT_COLORS: Record<CalendarEventType, string> = {
-  EXAM:         "#EF4444",   // red
-  ASSIGNMENT:   "#C69214",   // UCSD gold
-  QUIZ:         "#3B82F6",   // blue
-  LECTURE:      "#6B7280",   // gray
-  OFFICE_HOURS: "#10B981",   // emerald
+  EXAM:         "#FFCD00",   // Triton gold
+  ASSIGNMENT:   "#1F4FD1",   // royal blue
+  QUIZ:         "#F25C78",   // sunset coral
+  LECTURE:      "#8EB1EA",   // sky
+  OFFICE_HOURS: "#7EC8B8",   // sea glass
+};
+
+/** Text colour that reads on a solid EVENT_COLORS block. */
+export const EVENT_INK: Record<CalendarEventType, string> = {
+  EXAM:         "#182B49",
+  ASSIGNMENT:   "#FFFFFF",
+  QUIZ:         "#182B49",
+  LECTURE:      "#182B49",
+  OFFICE_HOURS: "#182B49",
 };
 
 export const EVENT_LABELS: Record<CalendarEventType, string> = {

@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect, useCallback, useRef } from "react";
-import { CalendarDays, Plus, Loader2, RefreshCw } from "lucide-react";
+import { Plus, RefreshCw } from "lucide-react";
 import { useCourse } from "@/lib/CourseContext";
 import {
   getCalendarEvents,
@@ -9,9 +9,14 @@ import {
   deleteCalendarEvent,
   addCalendarEvent,
 } from "@/lib/api";
-import type { CalendarEvent, Course } from "@/lib/types";
+import type { CalendarEvent } from "@/lib/types";
 import CalendarView from "@/components/calendar/CalendarView";
-import CourseFilter, { courseColor } from "@/components/calendar/CourseFilter";
+import CourseFilter from "@/components/calendar/CourseFilter";
+import StackedLetters from "@/components/ui/StackedLetters";
+import SunGodWatch from "@/components/calendar/SunGodWatch";
+import PixelScene from "@/components/brand/PixelScene";
+import { SHORE_SCENE } from "@/components/brand/scenes";
+import { CALENDAR_EVENT_TYPES, EVENT_LABELS } from "@/lib/types";
 
 // ── Add-Event modal ───────────────────────────────────────────────────────
 
@@ -51,75 +56,74 @@ function AddEventModal({
     }
   };
 
+  const field =
+    "w-full border-2 border-[#182B49] bg-white px-3 py-2 text-[#182B49] placeholder:text-[#182B49]/40 focus:outline-none focus-visible:bg-[#FFFBEA]";
+  const label = "mb-1 block text-sm font-bold text-[#182B49]/75";
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#182B49]/40 p-4"
       onClick={(e) => e.target === e.currentTarget && onClose()}
+      onKeyDown={(e) => e.key === "Escape" && onClose()}
     >
-      <div className="bg-[#182B49] border border-white/10 rounded-2xl p-6 w-96 shadow-2xl">
-        <h3 className="text-white font-bold text-sm uppercase tracking-wider mb-4">Add Event</h3>
+      <form
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="add-event-title"
+        onSubmit={(e) => { e.preventDefault(); handleSave(); }}
+        className="w-full max-w-md border-2 border-[#182B49] bg-white p-6 text-[#182B49] shadow-[8px_8px_0_#FFCD00]"
+        style={{ fontFamily: "var(--font-reading), system-ui, sans-serif" }}
+      >
+        <h3 id="add-event-title" className="mb-5 text-xl font-bold" style={{ fontFamily: "var(--font-display)" }}>
+          Add an event
+        </h3>
 
-        <div className="space-y-3">
-          <input
-            autoFocus
-            placeholder="Event title"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm placeholder:text-white/25 focus:outline-none focus:border-[#C69214]/50"
-          />
-          <div className="flex gap-2">
-            <select
-              value={type}
-              onChange={(e) => setType(e.target.value)}
-              className="flex-1 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none"
-            >
-              {["EXAM","ASSIGNMENT","QUIZ","LECTURE","OFFICE_HOURS"].map((t) => (
-                <option key={t} value={t} className="bg-[#182B49]">{t}</option>
-              ))}
-            </select>
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="flex-1 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none"
-            />
+        <div className="space-y-4">
+          <div>
+            <label htmlFor="ev-title" className={label}>Title</label>
+            <input id="ev-title" autoFocus placeholder="Unit 6 reflection" value={title}
+                   onChange={(e) => setTitle(e.target.value)} className={field} />
           </div>
-          <div className="flex gap-2 items-center">
-            <label className="text-white/40 text-xs shrink-0">Grade %</label>
-            <input
-              type="number"
-              min={0} max={100}
-              value={weight}
-              onChange={(e) => setWeight(Number(e.target.value))}
-              className="w-20 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none"
-            />
+          <div className="flex gap-3">
+            <div className="flex-1">
+              <label htmlFor="ev-type" className={label}>Type</label>
+              <select id="ev-type" value={type} onChange={(e) => setType(e.target.value)} className={field}>
+                {CALENDAR_EVENT_TYPES.map((t) => (
+                  <option key={t} value={t}>{EVENT_LABELS[t]}</option>
+                ))}
+              </select>
+            </div>
+            <div className="flex-1">
+              <label htmlFor="ev-date" className={label}>Date</label>
+              <input id="ev-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className={field} />
+            </div>
           </div>
-          <textarea
-            placeholder="Description (optional)"
-            value={desc}
-            onChange={(e) => setDesc(e.target.value)}
-            rows={2}
-            className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm placeholder:text-white/25 focus:outline-none resize-none"
-          />
+          <div>
+            <label htmlFor="ev-weight" className={label}>Share of your grade (%)</label>
+            <input id="ev-weight" type="number" min={0} max={100} value={weight}
+                   onChange={(e) => setWeight(Number(e.target.value))} className={`${field} w-28`} />
+          </div>
+          <div>
+            <label htmlFor="ev-desc" className={label}>Notes (optional)</label>
+            <textarea id="ev-desc" value={desc} onChange={(e) => setDesc(e.target.value)} rows={2}
+                      className={`${field} resize-none`} />
+          </div>
         </div>
 
-        <div className="flex gap-2 mt-5">
-          <button
-            onClick={onClose}
-            className="flex-1 py-2 rounded-lg text-white/40 text-xs font-medium border border-white/10 hover:border-white/25 transition-colors"
-          >
+        <div className="mt-6 flex items-center justify-end gap-3">
+          <button type="button" onClick={onClose}
+                  className="px-3 py-2 font-bold text-[#182B49]/70 underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#1F4FD1]">
             Cancel
           </button>
           <button
-            onClick={handleSave}
+            type="submit"
             disabled={!title.trim() || saving}
-            style={{ background: "linear-gradient(45deg, #C69214, #E8B84B)" }}
-            className="flex-1 py-2 rounded-lg text-[#0F1D30] text-xs font-bold uppercase tracking-wider disabled:opacity-40"
+            className="border-2 border-[#182B49] bg-[#1F4FD1] px-4 py-2 font-bold text-white transition hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#182B49] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:shadow-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F4FD1]"
           >
-            {saving ? <Loader2 size={14} className="animate-spin mx-auto" /> : "Save"}
+            {saving ? "Saving…" : "Add event"}
           </button>
         </div>
-      </div>
+      </form>
     </div>
   );
 }
@@ -222,76 +226,86 @@ export default function CalendarPage() {
     .filter((e) => activeCourses.has(e.course_id) && e.weight > 0)
     .reduce((sum, e) => sum + e.weight, 0);
 
-  const upcomingCount = events.filter((e) => {
-    if (!activeCourses.has(e.course_id)) return false;
-    if (!e.due_date || e.due_date === "TBD") return false;
-    const d = new Date(`${e.due_date}T00:00:00`);   // local midnight, not UTC
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const diff = Math.round((d.getTime() - today.getTime()) / 86400000);
-    return diff >= 0 && diff <= 14;
-  }).length;
+
+  const focusRing =
+    "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F4FD1]";
 
   return (
-    <div className="flex flex-col h-full bg-[#0F1D30] overflow-hidden">
-      {/* Header */}
-      <div className="shrink-0 pl-40 pr-5 pt-4 pb-3 border-b border-white/10 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
-          <CalendarDays size={18} className="text-[#C69214]" />
-          <h1 className="text-white font-bold text-base">Triton Calendar</h1>
-          <span className="text-white/30 text-xs">{termLabel(new Date())}</span>
+    <div
+      className="flex h-full flex-col overflow-hidden bg-[var(--page)] text-[#182B49]"
+      style={{ fontFamily: "var(--font-reading), system-ui, sans-serif" }}
+    >
+      {/* Header: leaves room on the left for the menu tab */}
+      <div className="relative shrink-0 px-5 pt-20 sm:px-10">
+        <PixelScene bits={SHORE_SCENE} showFrom="lg" />
+        <div className="relative flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-sm font-bold text-[#182B49]/60">
+              <StackedLetters text={`Calendar, ${termLabel(new Date())}`} />
+            </h1>
+            <div className="mt-3">
+              <SunGodWatch
+                events={events.filter((e) => activeCourses.has(e.course_id))}
+                courses={courses}
+              />
+            </div>
+            {gradeTotal > 0 && (
+              <p className="mt-2 text-sm text-[#182B49]/70">Shown events add up to {gradeTotal}% of your grade.</p>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={loadAll}
+              aria-label="Reload events"
+              title="Reload events"
+              className={`grid h-10 w-10 place-items-center border-2 border-[#182B49] bg-white transition hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#182B49] ${focusRing}`}
+            >
+              <RefreshCw size={16} strokeWidth={2.5} />
+            </button>
+            <span className="group relative">
+              <button
+                type="button"
+                onClick={() => setShowAddModal(true)}
+                className={`flex h-10 items-center gap-1.5 border-2 border-[#182B49] bg-[#1F4FD1] px-4 font-bold text-white transition hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#182B49] ${focusRing}`}
+              >
+                <Plus size={18} strokeWidth={2.5} /> Add event
+              </button>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-9 right-1 rotate-[4deg] whitespace-nowrap bg-[#DCE6FB] px-3 py-1.5 text-sm font-bold text-[#1F4FD1] opacity-0 transition duration-150 group-hover:opacity-100"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                Put it on the calendar
+              </span>
+            </span>
+          </div>
         </div>
 
-        {/* Stats */}
-        <div className="flex items-center gap-4 text-[11px] text-white/40">
-          {upcomingCount > 0 && (
-            <span className="text-[#E8B84B]/80">{upcomingCount} due in 14d</span>
+        {/* Course layers */}
+        <div className="relative mt-5 flex flex-wrap items-center gap-3">
+          <span className="text-sm font-bold text-[#182B49]/60">Show courses</span>
+          <CourseFilter courses={courses} active={activeCourses} onToggle={toggleCourse} />
+          {activeCourses.size < courses.length && (
+            <button
+              type="button"
+              onClick={() => setActiveCourses(new Set(courses.map((c) => c.id)))}
+              className={`text-sm font-bold text-[#1F4FD1] underline-offset-4 hover:underline ${focusRing}`}
+            >
+              Show all
+            </button>
           )}
-          {gradeTotal > 0 && (
-            <span>{gradeTotal}% of grade visible</span>
-          )}
         </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={loadAll}
-            className="p-1.5 text-white/30 hover:text-white/60 transition-colors rounded-lg hover:bg-white/5"
-          >
-            <RefreshCw size={14} />
-          </button>
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-[#0F1D30] uppercase tracking-wider"
-            style={{ background: "linear-gradient(45deg, #C69214, #E8B84B)" }}
-          >
-            <Plus size={13} /> Add Event
-          </button>
-        </div>
-      </div>
-
-      {/* Course filter row */}
-      <div className="shrink-0 px-5 py-2.5 border-b border-white/5 flex items-center gap-3">
-        <span className="text-white/25 text-[10px] uppercase tracking-widest shrink-0">Layers</span>
-        <CourseFilter
-          courses={courses}
-          active={activeCourses}
-          onToggle={toggleCourse}
-        />
-        {activeCourses.size < courses.length && (
-          <button
-            onClick={() => setActiveCourses(new Set(courses.map((c) => c.id)))}
-            className="text-[10px] text-white/25 hover:text-white/50 transition-colors ml-auto shrink-0"
-          >
-            Show all
-          </button>
-        )}
       </div>
 
       {/* Calendar body */}
       <div className="flex-1 overflow-hidden">
         {loading ? (
-          <div className="flex items-center justify-center h-full">
-            <Loader2 size={20} className="text-[#C69214] animate-spin" />
+          <div className="flex h-full items-center justify-center gap-1.5" aria-label="Loading events">
+            <span className="h-3 w-3 animate-bounce bg-[#182B49] [animation-delay:0ms]" />
+            <span className="h-3 w-3 animate-bounce bg-[#1F4FD1] [animation-delay:150ms]" />
+            <span className="h-3 w-3 animate-bounce bg-[#FFCD00] [animation-delay:300ms]" />
           </div>
         ) : (
           <CalendarView

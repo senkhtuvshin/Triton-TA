@@ -70,3 +70,50 @@ describe("King Triton", () => {
     expect(tritonLines().length).toBeGreaterThan(5);
   });
 });
+
+describe("Sun God on the calendar", () => {
+  const courses = [{ id: "hius_146", code: "HIUS 146", name: "" }];
+  const ev = (due_date: string, extra: Partial<CalendarEvent> = {}) => ({
+    id: due_date, course_id: "hius_146", title: "Take-Home Final Exam", type: "EXAM", due_date,
+    weight: 0, description: "", completed: false, source: "scraped", created_at: "", ...extra,
+  }) as CalendarEvent;
+
+  it("warns about something due soon", async () => {
+    const { sunGodLine } = await import("./sunGod");
+    const line = sunGodLine([ev("2026-12-11")], courses, new Date(2026, 11, 10));
+    expect(line).toEqual({ text: "Heads up: HIUS 146 Take-Home Final Exam is due tomorrow. Don't let it sneak past you.", urgent: true });
+  });
+
+  it("is calm when everything is past or done, and helpful when empty", async () => {
+    const { sunGodLine } = await import("./sunGod");
+    expect(sunGodLine([ev("2026-12-11")], courses, new Date(2026, 11, 15)).text).toMatch(/^Nothing due right now/);
+    expect(sunGodLine([ev("2026-12-20", { completed: true })], courses, new Date(2026, 11, 15)).text).toMatch(/^Nothing due right now/);
+    expect(sunGodLine([], courses).text).toMatch(/^Your calendar is empty/);
+  });
+});
+
+describe("Warren Bear on Progress", () => {
+  const err = (topic: string, status: "unresolved" | "reviewing" | "mastered") =>
+    ({ homework_id: "HW3", problem: "4", topic, subtopic: "", description: "", status, resolved: false, attempts: 1 });
+
+  it("covers empty, one open, several open, and all mastered", async () => {
+    const { warrenBearLine } = await import("./warrenBear");
+    expect(warrenBearLine([], "HIUS 146").text).toMatch(/^Nothing logged for HIUS 146 yet/);
+    expect(warrenBearLine([err("chain_rule", "unresolved")], "MATH 20C").text).toBe("One to clear: chain rule. Make a recovery plan and knock it out.");
+    expect(warrenBearLine([err("a", "unresolved"), err("b", "unresolved")], "X").text).toMatch(/^2 to clear\. Start with a;/);
+    expect(warrenBearLine([err("a", "mastered")], "X").text).toMatch(/^Everything's mastered/);
+    expect(warrenBearLine([err("recursion", "reviewing")], "X").text).toBe("Nothing unresolved. Finish reviewing recursion and you're clear.");
+  });
+});
+
+describe("pixel scenes", () => {
+  it("every sprite is a clean rectangle of known colours", async () => {
+    const { SPRITES } = await import("../components/brand/PixelScene");
+    for (const [name, rows] of Object.entries(SPRITES)) {
+      for (const row of rows) {
+        expect(row.length, `${name}: "${row}"`).toBe(rows[0].length);
+        expect(row, name).toMatch(/^[.GgbBwNnsScpkKeEtrRy]+$/);
+      }
+    }
+  });
+});

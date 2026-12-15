@@ -105,8 +105,17 @@ const BEARD_LOCKS: [number, number, number, number, number, number][] = [
   [214, 182, 56, 22, 5, 84],
 ];
 
-const KingTriton = forwardRef<KingTritonHandle, { x: number; y: number; scale: number }>(
-  function KingTriton({ x, y, scale }, ref) {
+interface KingTritonProps {
+  x?: number;
+  y?: number;
+  scale?: number;
+  /** Head and shoulders only, as an avatar `size` pixels square (no trident arm). */
+  bust?: boolean;
+  size?: number;
+}
+
+const KingTriton = forwardRef<KingTritonHandle, KingTritonProps>(
+  function KingTriton({ x = 0, y = 0, scale = 1, bust = false, size = 40 }, ref) {
     const armRef = useRef<SVGGElement>(null);
     const bodyRef = useRef<SVGGElement>(null);
 
@@ -142,12 +151,15 @@ const KingTriton = forwardRef<KingTritonHandle, { x: number; y: number; scale: n
 
     return (
       <svg
-        x={x}
-        y={y}
-        width={KING_TRITON_SIZE.width * scale}
-        height={KING_TRITON_SIZE.height * scale}
-        viewBox={`0 0 ${KING_TRITON_SIZE.width} ${KING_TRITON_SIZE.height}`}
-        overflow="visible"
+        {...(bust
+          ? { width: size, height: size, viewBox: "134 68 124 124" }
+          : {
+              x, y,
+              width: KING_TRITON_SIZE.width * scale,
+              height: KING_TRITON_SIZE.height * scale,
+              viewBox: `0 0 ${KING_TRITON_SIZE.width} ${KING_TRITON_SIZE.height}`,
+              overflow: "visible",
+            })}
         aria-hidden="true"
       >
         <g ref={bodyRef}>
@@ -287,7 +299,7 @@ const KingTriton = forwardRef<KingTritonHandle, { x: number; y: number; scale: n
         </g>
 
         {/* ── Raised arm with the trident: swings from the shoulder ── */}
-        <g ref={armRef} style={{ transformBox: "view-box", transformOrigin: "242px 208px" }}>
+        {!bust && <g ref={armRef} style={{ transformBox: "view-box", transformOrigin: "242px 208px" }}>
           {/* trident */}
           <line x1="104" y1="62" x2="352" y2="77" stroke={C.shaft} strokeWidth="7" strokeLinecap="round" />
           <line x1="120" y1="61" x2="350" y2="74.5" stroke="#4A4A55" strokeWidth="2" strokeLinecap="round" />
@@ -314,7 +326,7 @@ const KingTriton = forwardRef<KingTritonHandle, { x: number; y: number; scale: n
           <rect x="180" y="50" width="33" height="34" rx="10" fill={C.skin} />
           <path d="M187 57 L187 80 M195 55 L195 82 M203 56 L203 81" {...line(C.skinShade, 2.5)} />
           <path d="M210 58 Q216 66 210 76" {...line(C.skinDeep, 2.5)} />
-        </g>
+        </g>}
       </svg>
     );
   },

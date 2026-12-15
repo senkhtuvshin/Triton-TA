@@ -11,7 +11,7 @@ interface ChatInputProps {
 export default function ChatInput({ onSend, disabled, placeholder }: ChatInputProps) {
   const [text, setText] = useState("");
   return (
-    <div className="shrink-0 border-t-2 border-[#182B49] bg-[var(--page)] px-5 pb-5 pt-6">
+    <div className="relative shrink-0 border-t-2 border-[#182B49] bg-[var(--page)] px-5 pb-5 pt-6">
       <div className="mx-auto max-w-3xl">
         <AskBox
           value={text}

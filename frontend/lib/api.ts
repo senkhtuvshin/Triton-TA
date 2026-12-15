@@ -38,7 +38,8 @@ export function streamChat(
   onToken: (token: string) => void,
   onSources: (sources: Array<{ file: string; score: number; preview: string }>) => void,
   onDone: () => void,
-  onError: (err: Error) => void
+  onError: (err: Error) => void,
+  onBasis?: (basis: import("./types").AnswerBasis) => void,
 ): () => void {
   let cancelled = false;
 
@@ -76,6 +77,7 @@ export function streamChat(
           const event = JSON.parse(json);
           if (event.type === "text") onToken(event.delta);
           else if (event.type === "sources") onSources(event.sources);
+          else if (event.type === "basis") onBasis?.(event.basis);
           else if (event.type === "done") { onDone(); return; }
         }
       }

@@ -10,7 +10,7 @@ const CELL = 10;
 const PITCH = 12;
 const WATER_ROWS = 10;                       // rows of water and deadline blocks
 const WEEK_COLS = WEEK_COUNT * COLS_PER_WEEK;
-const OPEN_COLS = 30;                        // open water past finals, where Triton lives
+const OPEN_COLS = 27;                        // open water past finals, where Triton lives
 const COLS = WEEK_COLS + OPEN_COLS;
 const OPEN_LEVEL = 4;                        // calm water level around Triton
 const WIDTH = COLS * PITCH - (PITCH - CELL);
@@ -18,7 +18,7 @@ const HEIGHT = 400;
 const WATER_TOP = HEIGHT - WATER_ROWS * PITCH;
 const yOf = (row: number) => HEIGHT - CELL - row * PITCH;   // row 0 is the bottom
 
-const T_SCALE = 0.9;
+const T_SCALE = 0.84;
 const T_WIDTH = KING_TRITON_SIZE.width * T_SCALE;
 const T_X = WEEK_COLS * PITCH + (OPEN_COLS * PITCH - T_WIDTH) / 2 + 10;
 const SURFACE_Y = yOf(OPEN_LEVEL - 1);                       // top of the water around Triton
@@ -37,6 +37,8 @@ const SPLASH = [174, 240].flatMap((legX) => {
 
   return spots.map(([dx, dy, size, color]) => ({ x: cx + dx - size / 2, y: SURFACE_Y + dy - size / 2 + 4, size, color }));
 });
+
+const WEEK_BAND = "#E3EAF8";
 
 const WATER = { surface: "#1F4FD1", deep: "#8EB1EA", shallow: "#CFE0F7" };
 
@@ -176,6 +178,14 @@ export default function TideChart({
               </clipPath>
             </defs>
 
+            {/* Alternate weeks get a light band, so the 11 weeks read as columns (each is 4 pixel columns wide). */}
+            {Array.from({ length: WEEK_COUNT }, (_, w) =>
+              w % 2 === 0 ? (
+                <rect key={`band-${w}`} x={w * COLS_PER_WEEK * PITCH - 1} y={WATER_TOP - 22}
+                      width={COLS_PER_WEEK * PITCH} height={HEIGHT - WATER_TOP + 22} fill={WEEK_BAND} />
+              ) : null,
+            )}
+
             {/* Triton rises out of the open water. */}
             <g clipPath="url(#above-water)">
               <g className="triton-rise">
@@ -236,7 +246,7 @@ export default function TideChart({
 
           {progress !== null && (
             <div
-              className="pointer-events-none absolute -translate-x-1/2 -translate-y-full text-xs font-bold text-[#182B49]"
+              className="pointer-events-none absolute -translate-x-1/2 -translate-y-full text-sm font-bold text-[#182B49]"
               style={{ left: pct(progress * weekWidth, WIDTH), top: pct(WATER_TOP - 8, HEIGHT) }}
             >
               Today
@@ -277,25 +287,35 @@ export default function TideChart({
           </p>
         </div>
 
+        {/* Week labels continue the bands below the chart */}
         <div
-          className="mt-2 grid min-w-[40rem] text-xs text-[#182B49]/60"
+          className="grid min-w-[40rem] text-sm font-bold text-[#182B49]/60"
           style={{ gridTemplateColumns: `repeat(${WEEK_COUNT}, ${COLS_PER_WEEK * PITCH}fr) ${OPEN_COLS * PITCH}fr` }}
         >
-          {tide.weeks.map((w) => (
-            <span key={w.week} className={w.week === currentWeek ? "font-bold text-[#182B49]" : undefined}>
-              {w.week === FINALS_WEEK ? "Finals" : w.week}
+          {tide.weeks.map((w, i) => (
+            <span
+              key={w.week}
+              className={`py-1.5 text-center ${w.week === currentWeek ? "text-[#182B49]" : ""}`}
+              style={{ background: i % 2 === 0 ? WEEK_BAND : undefined }}
+            >
+              {w.week === FINALS_WEEK ? "Finals" : `Wk ${w.week}`}
             </span>
           ))}
           <span />
         </div>
       </div>
 
-      <figcaption className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-xs text-[#182B49]/70">
+      <figcaption className="mt-5">
+        <p className="max-w-[70ch] text-base text-[#182B49]/80">
+          Each column is one week of the quarter. The higher the tide, the more was due that week
+          (exams count double), and each block on the surface is one of your deadlines.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm text-[#182B49]/75">
         {(["exam", "soon", "due", "past", "done"] as const).map((k) => {
           const s = BLOCK[k];
           return (
             <span key={k} className="inline-flex items-center gap-1.5">
-              <svg width="10" height="10" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 10 10" aria-hidden="true">
                 <rect x={s.stroke ? 0.75 : 0} y={s.stroke ? 0.75 : 0}
                       width={s.stroke ? 8.5 : 10} height={s.stroke ? 8.5 : 10}
                       fill={s.fill} fillOpacity={s.opacity ?? 1} stroke={s.stroke} strokeWidth={1.5} />
@@ -304,6 +324,7 @@ export default function TideChart({
             </span>
           );
         })}
+        </div>
       </figcaption>
     </figure>
   );

@@ -55,45 +55,6 @@ body {
   .text-balance { text-wrap: balance; }
 }
 
-/* ── Radial Orbital Timeline ── */
-@keyframes orbital-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
-}
-@keyframes orbital-ping {
-  75%, 100% { transform: scale(2); opacity: 0; }
-}
-.backdrop-blur-lg { backdrop-filter: blur(16px); }
-
-/* ── UCSD Wavy Gradient Background (Home tab) ── */
-@keyframes ucsd-blob-1 {
-  0%, 100% { transform: translate(0%, 10%) scale(1); }
-  33%       { transform: translate(25%, -15%) scale(1.15); }
-  66%       { transform: translate(-15%, 35%) scale(0.9); }
-}
-@keyframes ucsd-blob-2 {
-  0%, 100% { transform: translate(70%, 55%) scale(1); }
-  33%       { transform: translate(50%, 75%) scale(1.2); }
-  66%       { transform: translate(90%, 35%) scale(0.85); }
-}
-@keyframes ucsd-blob-3 {
-  0%, 100% { transform: translate(40%, 80%) scale(1); }
-  33%       { transform: translate(15%, 55%) scale(1.1); }
-  66%       { transform: translate(65%, 90%) scale(0.95); }
-}
-.ucsd-blob-1 {
-  animation: ucsd-blob-1 16s ease-in-out infinite;
-  background: radial-gradient(circle, #C69214, transparent 70%);
-}
-.ucsd-blob-2 {
-  animation: ucsd-blob-2 20s ease-in-out infinite;
-  background: radial-gradient(circle, #1F3A63, transparent 70%);
-}
-.ucsd-blob-3 {
-  animation: ucsd-blob-3 13s ease-in-out infinite;
-  background: radial-gradient(circle, #E8B84B, transparent 70%);
-}
-
 /* ── Home tide chart: the water rises once on load, then deadlines land ── */
 .tide-col {
   transform-box: fill-box;
@@ -138,4 +99,25 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .triton-rise { animation: none; }
   .stack-lift:hover { transform: none; }
+}
+
+/* ── Landmark icons: animate when their tile (a .group) is hovered or focused ── */
+.lm-wing-l, .lm-wing-r, .lm-house, .lm-bear { transform-box: view-box; }
+.group:hover .lm-wing-l, .group:focus-visible .lm-wing-l { animation: lm-flap-l 600ms ease-in-out 2; }
+.group:hover .lm-wing-r, .group:focus-visible .lm-wing-r { animation: lm-flap-r 600ms ease-in-out 2; }
+.group:hover .lm-house,  .group:focus-visible .lm-house  { animation: lm-tip 900ms ease-in-out; }
+.group:hover .lm-bear,   .group:focus-visible .lm-bear   { animation: lm-wobble 700ms ease-in-out; }
+.group:hover .lm-window, .group:focus-visible .lm-window { animation: lm-light 900ms steps(1) both; }
+.group:hover .logo-trident, .group\/logo:hover .logo-trident { animation: logo-bob 700ms ease-in-out; }
+
+@keyframes lm-flap-l { 0%,100% { transform: rotate(0); } 50% { transform: rotate(22deg); } }
+@keyframes lm-flap-r { 0%,100% { transform: rotate(0); } 50% { transform: rotate(-22deg); } }
+@keyframes lm-tip    { 0%,100% { transform: rotate(0); } 40% { transform: rotate(-12deg); } 70% { transform: rotate(4deg); } }
+@keyframes lm-wobble { 0%,100% { transform: rotate(0); } 25% { transform: rotate(-6deg); } 75% { transform: rotate(6deg); } }
+@keyframes lm-light  { 0% { fill: #8EB1EA; } 30%,100% { fill: #FFCD00; } }
+@keyframes logo-bob  { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .group:hover .lm-wing-l, .group:hover .lm-wing-r, .group:hover .lm-house, .group:hover .lm-bear,
+  .group:hover .lm-window, .group:hover .logo-trident, .group\/logo:hover .logo-trident { animation: none; }
 }

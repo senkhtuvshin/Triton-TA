@@ -5,6 +5,8 @@ import Link from "next/link";
 import TideChart from "@/components/home/TideChart";
 import ContourHeadline from "@/components/home/ContourHeadline";
 import AskBox from "@/components/ui/AskBox";
+import Logo from "@/components/brand/Logo";
+import HomeBackdrop from "@/components/home/HomeBackdrop";
 import { getCalendarEvents, getTrendingTopics } from "@/lib/api";
 import type { CalendarEvent, TrendingTopic } from "@/lib/types";
 import { useCourse } from "@/lib/CourseContext";
@@ -91,12 +93,13 @@ export default function HomePage() {
       className={`${display.variable} ${reading.variable} h-full overflow-y-auto bg-[var(--page)] text-[#182B49]`}
       style={{ fontFamily: "var(--font-reading), system-ui, sans-serif", ["--page" as string]: "#F5F7FC" }}
     >
-      <div className="mx-auto max-w-6xl px-5 py-10 sm:px-10 sm:py-14">
+      <div className="relative mx-auto max-w-7xl px-5 py-10 sm:px-10 sm:py-14">
+        <HomeBackdrop />
         {/* What the top bar used to say, now part of the page. The menu tab sits to the left. */}
-        <p className="mb-10 text-right text-sm font-bold sm:mb-12">
-          <span style={displayFont}>Triton TA</span>
-          <span className="font-normal text-[#182B49]/60"> for UC San Diego</span>
-        </p>
+        <div className="relative mb-10 flex items-center justify-end gap-3 sm:mb-12">
+          <Logo size={30} />
+          <span className="text-sm text-[#182B49]/60">for UC San Diego</span>
+        </div>
 
         {/* ── Hero: headline, ask box ─────────────────────────────── */}
         <div className="relative z-10 lg:max-w-[58%]">

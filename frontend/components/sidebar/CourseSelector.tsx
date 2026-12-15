@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { BookOpen, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
+import { courseColor } from "@/components/calendar/CourseFilter";
 import type { Course } from "@/lib/types";
 import DrawerItem from "@/components/layout/DrawerItem";
 import AddCourseModal from "@/components/sidebar/AddCourseModal";
@@ -37,11 +38,11 @@ export default function CourseSelector({
   };
 
   return (
-    <div className="px-3 mb-4">
-      <p className="mb-2 px-1 text-sm font-bold text-white/50">Courses</p>
+    <div className="px-4 mb-5">
+      <p className="mb-2 px-1 text-sm font-bold text-[#182B49]/60">Courses</p>
 
       <div className="flex flex-col gap-1">
-        {courses.map((course) => {
+        {courses.map((course, idx) => {
           const isHovered = hoveredId === course.id;
           const isActive  = selected === course.id;
 
@@ -54,7 +55,7 @@ export default function CourseSelector({
             >
               <div className="min-w-0 flex-1">
               <DrawerItem
-                icon={<BookOpen size={18} />}
+                icon={<span className="block h-3.5 w-3.5 outline outline-1 outline-[#182B49]/50" style={{ background: courseColor(idx) }} />}
                 label={course.code}
                 sublabel={course.name && course.name !== course.code ? course.name : undefined}
                 active={isActive}
@@ -73,8 +74,9 @@ export default function CourseSelector({
                   setCourseToDelete(course);
                 }}
                 title="Remove Course"
-                className={`shrink-0 w-7 h-7 rounded-md flex items-center justify-center z-50
-                  text-red-400 hover:text-red-500 hover:bg-red-500/15
+                aria-label={`Remove ${course.code}`}
+                className={`shrink-0 w-8 h-8 flex items-center justify-center
+                  text-[#182B49]/50 hover:text-[#C8324F] border-2 border-transparent hover:border-[#C8324F]
                   transition-all duration-150
                   focus-visible:opacity-100 focus-visible:pointer-events-auto
                   ${isHovered ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"}`}
@@ -89,7 +91,7 @@ export default function CourseSelector({
         <button
           type="button"
           onClick={() => setShowAddModal(true)}
-          className="mt-1 flex w-full items-center gap-3 border-2 border-dashed border-white/20 px-3 py-2.5 text-left font-bold text-white/60 transition duration-150 hover:border-[#FFCD00] hover:text-[#FFCD00] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFCD00]"
+          className="mt-1 flex w-full items-center gap-3 border-2 border-dashed border-[#182B49]/40 px-3 py-2 text-left font-bold text-[#182B49]/70 transition duration-150 hover:border-[#1F4FD1] hover:bg-white hover:text-[#1F4FD1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F4FD1]"
         >
           <Plus size={18} />
           Add a course

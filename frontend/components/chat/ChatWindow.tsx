@@ -3,6 +3,13 @@ import { useEffect, useRef } from "react";
 import { type ChatMessage } from "@/lib/types";
 import StackedLetters from "@/components/ui/StackedLetters";
 import MessageBubble from "./MessageBubble";
+import KingTriton from "@/components/home/KingTriton";
+import MascotSays from "@/components/brand/MascotSays";
+
+/** King Triton's welcome: why he asks questions instead of handing over answers. */
+const TRITON_GREETING =
+  "The strongest swimmers in my sea were made by the roughest waves. So I won't just hand you the answer: " +
+  "I'll ask the questions that get you there, and point you to the notes you've uploaded. Ready? Make some waves.";
 
 interface ChatWindowProps {
   messages: ChatMessage[];
@@ -37,7 +44,7 @@ export default function ChatWindow({ messages, courseCode, onPrompt }: ChatWindo
 
   if (messages.length === 0) {
     return (
-      <div className="flex-1 overflow-y-auto">
+      <div className="relative flex-1 overflow-y-auto">
         <div className="mx-auto flex min-h-full max-w-3xl flex-col justify-center px-5 py-16">
           <h1
             className="text-[clamp(2rem,5vw,3.5rem)] font-bold leading-[1.1] tracking-tight"
@@ -45,10 +52,17 @@ export default function ChatWindow({ messages, courseCode, onPrompt }: ChatWindo
           >
             <StackedLetters text={`Ask about ${courseCode ?? "your course"}.`} />
           </h1>
-          <p className="mt-4 max-w-[52ch] text-lg leading-relaxed text-[#182B49]/75">
-            Your TA works through problems with you: it asks guiding questions instead of giving the answer away,
-            and points to the notes you uploaded.
-          </p>
+          <div className="mt-6">
+            <MascotSays
+              mascot={
+                <span className="block border-2 border-[#182B49] bg-[#1F4FD1] shadow-[4px_4px_0_#FFCD00]">
+                  <KingTriton bust size={88} />
+                </span>
+              }
+              name="King Triton"
+              text={TRITON_GREETING}
+            />
+          </div>
 
           <p className="mt-10 text-sm font-bold text-[#182B49]/60">Try one of these</p>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -71,7 +85,7 @@ export default function ChatWindow({ messages, courseCode, onPrompt }: ChatWindo
   }
 
   return (
-    <div className="flex-1 overflow-y-auto">
+    <div className="relative flex-1 overflow-y-auto">
       <div className="mx-auto max-w-3xl px-5 pb-6 pt-20">
         {messages.map((msg) => (
           <MessageBubble key={msg.id} message={msg} />

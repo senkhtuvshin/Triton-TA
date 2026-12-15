@@ -5,8 +5,20 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
-import { type ChatMessage } from "@/lib/types";
+import { type AnswerBasis, type ChatMessage } from "@/lib/types";
 import SourceCitation from "./SourceCitation";
+import KingTriton from "@/components/home/KingTriton";
+
+/**
+ * One line under each TA answer saying what it was based on. Answers from notes
+ * already list their sources, and the "no materials" reply says so itself.
+ */
+const BASIS_LABEL: Record<AnswerBasis, { text: string; colour: string } | null> = {
+  notes: null,
+  no_materials: null,
+  calendar: { text: "From your course calendar", colour: "#FFCD00" },
+  general: { text: "General answer: nothing in your notes or calendar matched", colour: "#8EB1EA" },
+};
 
 interface MessageBubbleProps {
   message: ChatMessage;
@@ -27,13 +39,13 @@ export default function MessageBubble({ message }: MessageBubbleProps) {
 
   return (
     <div className="mb-6 flex justify-start">
-      {/* TA marker: a small gold block */}
+      {/* The TA is King Triton */}
       <div
-        className="mr-3 mt-0.5 grid h-8 w-8 shrink-0 place-items-center bg-[#FFCD00] text-[11px] font-bold text-[#182B49]"
-        style={{ fontFamily: "var(--font-display)" }}
+        className="mr-3 mt-0.5 shrink-0 border-2 border-[#182B49] bg-[#1F4FD1]"
+        title="King Triton, your TA"
         aria-hidden="true"
       >
-        TA
+        <KingTriton bust size={40} />
       </div>
 
       <div className="min-w-0 max-w-[85%]">
@@ -77,9 +89,10 @@ export default function MessageBubble({ message }: MessageBubbleProps) {
             <SourceCitation sources={message.sources} />
           )}
         </div>
-        {!message.streaming && message.content && !message.sources?.length && (
-          <p className="ml-1 mt-1.5 text-xs font-bold text-[#182B49]/60">
-            Not from your notes: no uploaded material matched this question.
+        {!message.streaming && message.basis && BASIS_LABEL[message.basis] && (
+          <p className="ml-1 mt-1.5 flex items-center gap-1.5 text-xs font-bold text-[#182B49]/65">
+            <span className="h-2 w-2" style={{ background: BASIS_LABEL[message.basis]!.colour }} aria-hidden="true" />
+            {BASIS_LABEL[message.basis]!.text}
           </p>
         )}
         <p className="ml-1 mt-1.5 text-xs text-[#182B49]/50">
