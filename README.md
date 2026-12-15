@@ -10,6 +10,7 @@ Triton TA is a study assistant for UCSD students that works one course at a time
 - [Architecture](#architecture)
 - [Security and per-user isolation](#security-and-per-user-isolation)
 - [Case study: the Canvas import bug](#case-study-the-canvas-import-bug)
+- [Case study: the TA that made up a course](#case-study-the-ta-that-made-up-a-course)
 - [Testing](#testing)
 - [Getting started](#getting-started)
 - [Testing against a Supabase test project](#testing-against-a-supabase-test-project)
@@ -21,12 +22,14 @@ Triton TA is a study assistant for UCSD students that works one course at a time
 ## Features
 
 - **Socratic TA chat.** Streams answers (Server-Sent Events) grounded in your uploaded PDFs, the course calendar, the list of documents you've uploaded, and your logged homework mistakes. When a question touches a topic you've struggled with, the tutor checks that first.
+- **Honest about what it knows.** Course facts may only come from your notes, the calendar or a built-in course description. Asked what a course covers when none of those exist, it says so instead of guessing. Every answer is labelled with what it was based on: your notes (with sources), your course calendar, or general background. See the [case study](#case-study-the-ta-that-made-up-a-course).
 - **PDF upload.** Splits PDFs into overlapping chunks and indexes them for retrieval. Uploading a syllabus also extracts its dated events into the calendar.
 - **Canvas import.** On a Canvas course's Assignments page, the Chrome extension reads Canvas's own assignments API and imports each assignment's exact due date and time. Repeat imports update events instead of duplicating them. See the [case study](#case-study-the-canvas-import-bug).
 - **Smart Ingest.** Paste syllabus or Canvas text, or give a public Google Doc ID, and the LLM extracts exams, assignments and quizzes into the calendar. Undated exam lines come back as drafts to confirm.
 - **Calendar and countdown.** Merges seeded syllabus events, ingested events, Canvas imports and manual entries, and shows a countdown to the next exam.
 - **Progress tracking.** Log homework mistakes, move them through unresolved → reviewing → mastered, and generate a three-step recovery plan ("deep dive") or a daily briefing.
-- **Your open topics.** Counts your own unresolved mistakes by topic. Topics are never pooled across users.
+- **Your open topics.** Counts your own unresolved mistakes by topic, treating "Recursion" and " recursion" as one. Topics are never pooled across users.
+- **UCSD-themed interface.** The home page draws your quarter as a pixel-block tide chart (one column per week; the water rises with what's due). Each page has a campus mascot: King Triton is the TA, Sun God watches the calendar, Warren Bear tracks mistakes and Fallen Star keeps your uploads. The menu slides in from a tab in the corner.
 
 ## Architecture
 
@@ -119,13 +122,37 @@ On other Canvas pages (for example a syllabus), the extension still sends page t
 - Extension unit tests with `fetch` mocked (`chrome-extension/tests/canvas_scrape.test.js`).
 - A manual run against a real course page: six due dates and times matched Canvas, a repeat import created 0 duplicates, and a second account received 0 events.
 
+## Case study: the TA that made up a course
+
+**Symptom.** With nothing uploaded for HIUS 146 (a U.S. history course), "What are the main topics of HIUS 146?" got a confident list of machine learning, deep learning and computer vision.
+
+**Root cause** (found in the prompt code):
+
+1. The system prompt said the student was "in the AI major".
+2. When no uploaded material matched, the prompt said "Answer from general knowledge."
+3. Courses a student adds themselves have no description, so the model guessed the subject from the course code.
+
+**Fix** (`backend/models/prompts.py`, `backend/routers/chat.py`):
+
+1. Removed both lines and added a top-priority rule: course-specific facts may only come from the course description, the calendar or the retrieved notes; never guess a course's subject from its code; say when an explanation is general background.
+2. If a question is about the course itself (topics, syllabus, instructor…) and nothing is known about the course, the server replies honestly without calling the model. Small local models ignore prompt rules often enough that this case isn't left to them.
+3. Each answer carries a `basis` event (`notes`, `calendar`, `general`, `no_materials`) that the chat shows under the answer.
+
+**A related bug.** "When was my final essay?" on Dec 14 got "I don't have that information", although the take-home final (Dec 11) was on the calendar: only upcoming events reached the prompt. Past and upcoming events now go in separate, clearly labelled lists.
+
+**Verification.**
+
+- 19 regression tests in `backend/tests/test_chat_grounding.py`. Run against the old code, the honesty tests failed 9 of 11 and the past-deadline tests 2 of 3; the ones that passed cover cases that already worked (answering from notes, built-in courses, another user's data never leaking in).
+- Checked live with the local model: the topics question now gets the honest reply, and the final-essay question is answered from the calendar with the right date and time.
+- Limit: the tests stub the model, so they check what it is told and when it is skipped, not what a real model writes.
+
 ## Testing
 
 | Kind | What it checks | How to run | Result |
 |---|---|---|---|
-| Backend unit/API tests (mocked) | Token verification (valid, forged, expired, wrong issuer, …); every route requires sign-in; cross-user read/change/delete is blocked in local and Supabase storage modes; Canvas import regressions; legacy-data claim script | `cd backend && pytest` | 109 passed, 6 skipped (the 6 live tests), including 12 Canvas import tests |
+| Backend unit/API tests (mocked) | Token verification (valid, forged, expired, wrong issuer, …); every route requires sign-in; cross-user read/change/delete is blocked in local and Supabase storage modes; Canvas import regressions; TA honesty without course materials, past vs. upcoming deadlines and answer labels; topic normalization; legacy-data claim script | `cd backend && pytest` | 139 passed, 6 skipped (the 6 live tests), including 12 Canvas import, 19 chat grounding and 11 topic tests |
 | Extension unit tests (mocked) | Sign-in and token handling; Canvas API pagination, `while(1);` prefix, time zone, one item per assignment, `lock_at` never used as due date | `cd chrome-extension && npm test` (`node --test`) | 20 passing |
-| Frontend checks | Type check, lint, Vitest unit tests (per-account course lists), production build | `cd frontend && npx tsc --noEmit && npm run lint && npm test && npm run build` | Run in CI |
+| Frontend checks | Type check, lint, Vitest unit tests (per-account course lists, quarter weeks and tide chart, mascot messages, pixel-art sprites), production build | `cd frontend && npx tsc --noEmit && npm run lint && npm test && npm run build` | 18 tests pass; type check and lint clean; the build runs in CI |
 | Live integration tests | Real tokens from a Supabase test project; tampered tokens rejected; Bob can't read, change or delete Alice's rows through the API; direct REST access denied for a signed-in user and for the bare anon key; old `trending_topics` view not public | See [below](#testing-against-a-supabase-test-project) | 6 tests; skipped in CI (needs credentials) |
 | Manual | Two test accounts isolated for documents, calendar and homework mistakes; Canvas import on a real course page | Two browser profiles against the test project | Six due dates/times matched Canvas; repeat import created 0 duplicates; second account received 0 events |
 | CI | GitHub Actions (`.github/workflows/ci.yml`) runs the backend, extension and frontend jobs on pull requests and pushes to `main` | Automatic | Live tests skip themselves |
@@ -146,6 +173,8 @@ Backend test files:
 - `test_canvas_import.py`: time zone conversion, `lock_at` handling, skipped undated items, upsert without duplicates, per-user isolation
 - `test_legacy_claim.py`: the legacy-data migration script
 - `test_api_behavior.py`: general behavior, including the positive control that an owner can retrieve their own document
+- `test_chat_grounding.py`: the TA doesn't invent course content, sees past and upcoming deadlines separately, and labels what each answer is based on
+- `test_topic_normalization.py`: homework topics are trimmed and whitespace variants are counted as one topic
 
 When a known bug is found, add a test marked `@pytest.mark.xfail(strict=True)` with the confirmed reason. When a fix makes it pass, pytest fails until the marker is removed.
 
@@ -206,18 +235,18 @@ cd backend
 pip install -r requirements-dev.txt
 pytest                              # live tests skip unless enabled
 
-cd frontend && npm test             # per-account course lists (Vitest)
+cd frontend && npm test             # course lists, tide chart, mascots (Vitest)
 cd chrome-extension && npm test     # sign-in, token handling, Canvas API import (node:test)
 ```
 
 ### How it works
 
-1. Sign in, then add a course in the sidebar. Its ID comes from the course code (`CSE 21` becomes `cse_21`). Two users with the same course ID still have completely separate courses.
+1. Sign in, then add a course from the menu (hover or tap the gold tab in the top-left corner). Its ID comes from the course code (`CSE 21` becomes `cse_21`). Two users with the same course ID still have completely separate courses.
 2. Add material:
    - **PDFs** are chunked, embedded and stored in your own collection for that course. Re-uploading a file with the same name replaces the earlier version.
    - **Smart Ingest text** goes to the LLM, which looks for dated events. If it finds none, a regex scan is the fallback. The events are saved to the course calendar.
    - **A Canvas Assignments page**, sent from the extension, is imported from Canvas's API (no LLM).
-3. Ask a question in chat. The backend retrieves the closest chunks, plus excerpts of your most recent upload when you ask about your homework, and adds them to the system prompt. It also adds upcoming calendar events and your unresolved mistakes, then streams the answer with source citations.
+3. Ask a question in chat. The backend retrieves the closest chunks, plus excerpts of your most recent upload when you ask about your homework, and adds them to the system prompt. It also adds the course calendar (upcoming and past events in separate lists) and your unresolved mistakes, then streams the answer with source citations and a label saying what it was based on.
 
 ## Testing against a Supabase test project
 
@@ -339,7 +368,10 @@ The script:
 ├── frontend/
 │   ├── app/(dashboard)/           # Home, chat, upload, calendar, progress, course pages
 │   ├── components/
-│   └── lib/                       # API client, auth and course context, types
+│   │   ├── brand/                 # Logo, UCSD landmark icons, mascots, pixel scenes
+│   │   ├── home/                  # Tide chart, King Triton, contour headline
+│   │   └── …                      # Chat, calendar, upload, menu
+│   └── lib/                       # API client, auth and course context, types, quarter dates
 └── chrome-extension/              # Triton Smart-Scrape (Manifest V3)
     ├── canvas_scrape.js           # Canvas assignments API client
     ├── auth.js                    # Extension's own Supabase session
@@ -355,4 +387,8 @@ The script:
 - **The course list is always local.** In Supabase mode, only calendar events, homework mistakes and the document registry are stored in Postgres.
 - **The extension only works with `*.supabase.co` projects** unless you add your auth domain to `host_permissions`.
 - **Requires a local LLM.** Chat and extraction need Ollama running; there is no hosted-model option.
+- **Small local model.** Apart from the fixed "no materials" reply, honesty depends on llama3.2 following the prompt. The tests stub the model, and the live checks covered only a handful of questions.
+- **Retrieval always keeps its single best match,** even a weak one, so a vague question can cite a barely related note.
+- **Quarter dates are hard-coded** in `frontend/lib/quarters.ts` (Fall 2026, Winter 2027) and should be checked against the Registrar's calendar.
+- **The per-course page (`/course/[id]`) still uses the old dark design**; the other pages have been redesigned.
 - **Not deployed.** It runs on one machine; there is no hosting, monitoring or rate limiting yet.
