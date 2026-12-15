@@ -13,8 +13,8 @@ import uuid
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException
 from models.schemas import (
-    HomeworkError, HomeworkErrorsResponse, ResolveErrorRequest,
-    UpdateStatusRequest, DeepDiveResponse, BriefingResponse,
+    HomeworkError, HomeworkErrorCreate, HomeworkErrorsResponse, ResolveErrorRequest,
+    UpdateStatusRequest, DeepDiveResponse, BriefingResponse, topic_key,
 )
 from services.rag_service import retrieve_context
 from services.llm_service import generate_deep_dive, generate_briefing
@@ -95,7 +95,7 @@ async def get_briefing(course_id: str, user: User = Depends(current_user)):
                 except ValueError:
                     stale.append(e)
 
-    stale_topics = list({e["topic"].replace("_", " ") for e in stale})
+    stale_topics = list({k for e in stale if (k := topic_key(e.get("topic")))})
 
     next_exam  = get_next_exam(user.id, course_id)
     exam_title = next_exam["exam_title"]     if next_exam else None
@@ -142,7 +142,7 @@ async def get_errors(course_id: str, user: User = Depends(current_user)):
 
 
 @router.post("/homework-errors/{course_id}", response_model=HomeworkError)
-async def log_error(course_id: str, error: HomeworkError, user: User = Depends(current_user)):
+async def log_error(course_id: str, error: HomeworkErrorCreate, user: User = Depends(current_user)):
     validate_course_id(course_id)
     error.id          = error.id or f"err_{uuid.uuid4().hex[:8]}"
     error.recorded_at = error.recorded_at or datetime.now(timezone.utc)
