@@ -41,7 +41,7 @@ export default function MessageBubble({ message }: MessageBubbleProps) {
     <div className="mb-6 flex justify-start">
       {/* The TA is King Triton */}
       <div
-        className="mr-3 mt-0.5 shrink-0 border-2 border-[#182B49] bg-[#1F4FD1]"
+        className="mr-3 mt-0.5 shrink-0 self-start border-2 border-[#182B49] bg-[#1F4FD1]"
         title="King Triton, your TA"
         aria-hidden="true"
       >
