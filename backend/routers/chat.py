@@ -4,6 +4,7 @@ POST /api/chat — SSE streaming Socratic TA response.
 Streams tokens back as Server-Sent Events:
   data: {"type": "text",    "delta": "..."}
   data: {"type": "sources", "sources": [...]}
+  data: {"type": "basis",   "basis": "notes" | "calendar" | "general" | "no_materials"}
   data: {"type": "done"}
 
 Phase 2: Socratic Check-for-Understanding
@@ -84,26 +85,40 @@ def _build_schedule_context(user: User, course_id: str) -> str:
         return ""
 
     def fmt(e: dict) -> str:
+        when = e["due_date"]
+        if e.get("due_at"):
+            try:
+                when += " at " + datetime.fromisoformat(e["due_at"]).strftime("%I:%M %p").lstrip("0")
+            except ValueError:
+                pass
         extra = f", {e['weight']}% of grade" if e.get("weight") else ""
         desc  = e.get("description", "")
         desc  = f" — {desc}" if desc and desc != "Topics: " else ""
-        return f"- {e['due_date']}: {e['title']} ({e.get('type', '').lower()}{extra}){desc}"
+        return f"- {when}: {e['title']} ({e.get('type', '').lower()}{extra}){desc}"
 
-    # Past events are left out on purpose: small local models (llama3.2) will
-    # happily report a past exam as "next" even when it is labelled as past.
+    # Past and upcoming events go in separate, clearly labelled lists. Leaving
+    # past events out entirely made the TA say the calendar was empty when asked
+    # "when was my final essay?"; mixing them made small local models (llama3.2)
+    # report a past exam as "next".
     today    = date.today().isoformat()
     upcoming = [e for e in dated if e["due_date"] >= today]
-    if not upcoming:
-        return (
-            f"\n\nToday is {today}. There are NO upcoming exams or deadlines on this "
-            "course's calendar. If asked, say so and suggest adding them via Smart Ingest; "
-            "never invent dates."
-        )
-    return (
-        f"\n\nToday is {today}. Upcoming course schedule "
-        "(authoritative — use these exact dates, never invent dates):\n"
-        + "\n".join(fmt(e) for e in upcoming[:20])
+    past     = [e for e in dated if e["due_date"] < today][-15:]      # the most recent ones
+
+    out = (
+        f"\n\nToday is {today}. This course's calendar is authoritative: use these exact "
+        "dates and never invent dates. An event's title may differ from how the student "
+        "names it (for example a 'final essay' may be listed as a take-home final)."
     )
+    if upcoming:
+        out += "\nUPCOMING (on or after today):\n" + "\n".join(fmt(e) for e in upcoming[:20])
+    else:
+        out += "\nUPCOMING: nothing on or after today."
+    if past:
+        out += (
+            "\nALREADY PAST (before today; never describe these as upcoming or next):\n"
+            + "\n".join(fmt(e) for e in past)
+        )
+    return out
 
 
 # ── Uploaded-document awareness ────────────────────────────────────────────
@@ -244,13 +259,36 @@ def no_materials_reply(course_name: str) -> str:
     )
 
 
+# ── What an answer is based on (shown under it in the chat) ───────────────
+
+# Questions the course calendar can answer: dates, deadlines, exams.
+_SCHEDULE_Q = re.compile(
+    r"\b(when|due|deadlines?|dates?|exams?|midterms?|finals?|quiz(zes)?|essays?|assignments?|"
+    r"schedule|calendar|week|today|tomorrow|next|upcoming|past|turn(ed)? in|submit)\b",
+    re.IGNORECASE,
+)
+
+
+def answer_basis(rag_chunks: list[dict], has_schedule: bool, message: str) -> str:
+    """
+    "notes"    — excerpts from the student's uploads were in the prompt (sources are listed)
+    "calendar" — no notes matched, but it's a date question and the course calendar was in the prompt
+    "general"  — neither; the answer is general background
+    """
+    if rag_chunks:
+        return "notes"
+    if has_schedule and _SCHEDULE_Q.search(message):
+        return "calendar"
+    return "general"
+
+
 # ── Prompt assembly + streaming ────────────────────────────────────────────
 
-def _prepare_chat(request: ChatRequest, user: User) -> tuple[str, list[dict], list[dict], str | None]:
+def _prepare_chat(request: ChatRequest, user: User) -> tuple[str, list[dict], list[dict], str | None, str]:
     """
     Build the system prompt before any bytes are streamed, so storage or auth
     problems surface as proper HTTP errors instead of a truncated stream.
-    Returns (system_prompt, messages, rag_chunks, fixed_reply). `fixed_reply` is
+    Returns (system_prompt, messages, rag_chunks, fixed_reply, basis). `fixed_reply` is
     set when the question is about the course itself and nothing is known about
     it: small local models invent a syllabus there whatever the prompt says, so
     the model isn't asked at all.
@@ -278,7 +316,7 @@ def _prepare_chat(request: ChatRequest, user: User) -> tuple[str, list[dict], li
     course_name = get_course_name(course_id, user.id)
     knows_course = bool(rag_chunks) or bool(docs) or course_id in COURSE_CONTEXTS
     if not knows_course and _asks_about_course(request.message, course_id, course_name):
-        return "", [], [], no_materials_reply(course_name)
+        return "", [], [], no_materials_reply(course_name), "no_materials"
 
     # 2. Check for Socratic pivot opportunity
     unresolved    = _load_unresolved(user, course_id)
@@ -295,10 +333,11 @@ def _prepare_chat(request: ChatRequest, user: User) -> tuple[str, list[dict], li
         pivot_block = SOCRATIC_PIVOT_BLOCK.format(pivot_errors=pivot_lines)
 
     # 3. Build system prompt (works for any course_id, including user-added ones)
+    schedule = _build_schedule_context(user, course_id)
     system = BASE_SYSTEM_PROMPT.format(
         course_name    = course_name,
         course_context = get_course_context(course_id, user.id)
-                         + _build_schedule_context(user, course_id)
+                         + schedule
                          + _build_documents_context(docs),
         rag_context    = rag_context,
         error_context  = error_context,
@@ -308,12 +347,14 @@ def _prepare_chat(request: ChatRequest, user: User) -> tuple[str, list[dict], li
     # 4. Build message list
     messages = [{"role": m.role, "content": m.content} for m in request.conversation_history]
     messages.append({"role": "user", "content": request.message})
-    return system, messages, rag_chunks, None
+    return system, messages, rag_chunks, None, answer_basis(rag_chunks, bool(schedule), request.message)
 
 
-async def _event_generator(system: str, messages: list[dict], rag_chunks: list[dict], fixed_reply: str | None = None):
+async def _event_generator(system: str, messages: list[dict], rag_chunks: list[dict],
+                           fixed_reply: str | None = None, basis: str = "general"):
     if fixed_reply is not None:
         yield f"data: {json.dumps({'type': 'text', 'delta': fixed_reply})}\n\n"
+        yield f"data: {json.dumps({'type': 'basis', 'basis': basis})}\n\n"
         yield 'data: {"type": "done"}\n\n'
         return
 
@@ -331,15 +372,16 @@ async def _event_generator(system: str, messages: list[dict], rag_chunks: list[d
         ]
         yield f"data: {json.dumps({'type': 'sources', 'sources': sources})}\n\n"
 
+    yield f"data: {json.dumps({'type': 'basis', 'basis': basis})}\n\n"
     yield 'data: {"type": "done"}\n\n'
 
 
 @router.post("/chat")
 async def chat_endpoint(request: ChatRequest, user: User = Depends(current_user)):
     # Embedding the query and reading storage block, so run them off the event loop
-    system, messages, rag_chunks, fixed_reply = await run_in_threadpool(_prepare_chat, request, user)
+    system, messages, rag_chunks, fixed_reply, basis = await run_in_threadpool(_prepare_chat, request, user)
     return StreamingResponse(
-        _event_generator(system, messages, rag_chunks, fixed_reply),
+        _event_generator(system, messages, rag_chunks, fixed_reply, basis),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
