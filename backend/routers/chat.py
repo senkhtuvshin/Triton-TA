@@ -21,7 +21,9 @@ from fastapi import APIRouter, Depends
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from models.schemas import ChatRequest
-from models.prompts import BASE_SYSTEM_PROMPT, SOCRATIC_PIVOT_BLOCK, get_course_name, get_course_context
+from models.prompts import (
+    BASE_SYSTEM_PROMPT, COURSE_CONTEXTS, SOCRATIC_PIVOT_BLOCK, get_course_name, get_course_context,
+)
 from services.rag_service import retrieve_context
 from services.llm_service import stream_chat
 from services.auth import User, current_user
@@ -202,13 +204,56 @@ def _problem_outline(text: str) -> str:
     return "\n".join(out[:12])
 
 
+# ── Questions we can't answer honestly without course materials ───────────
+
+# Words that are about a course in themselves ("what's on the syllabus?") ...
+_COURSE_ONLY_Q = re.compile(
+    r"\b(syllabus|curriculum|grading|grade breakdown|professor|instructor)\b", re.IGNORECASE,
+)
+# ... and words that are about the course only when the course is named:
+# "What are the main topics of HIUS 146?", "what is this class about?"
+_COURSE_FACTS_Q = re.compile(
+    r"\b(topics?|covers?|covered|about|readings?|textbooks?|learn|lectures?|units?|modules?|weeks?)\b",
+    re.IGNORECASE,
+)
+_GENERIC_COURSE_REF = re.compile(r"\b(this|the|my|our)\s+(course|class)\b", re.IGNORECASE)
+
+
+def _asks_about_course(message: str, course_id: str, course_name: str) -> bool:
+    """True when the question is about this course itself rather than a concept."""
+    if _COURSE_ONLY_Q.search(message):
+        return True
+    text = re.sub(r"[\s_-]+", " ", message.lower())
+    code = course_name.split("—")[0].strip().lower()
+    names_course = bool(
+        _GENERIC_COURSE_REF.search(message)
+        or (code and code in text)
+        or course_id.replace("_", " ").lower() in text
+        or course_id.replace("_", "").lower() in text.replace(" ", "")
+    )
+    return names_course and bool(_COURSE_FACTS_Q.search(message))
+
+
+def no_materials_reply(course_name: str) -> str:
+    code = course_name.split("—")[0].strip()
+    return (
+        f"I don't have any materials for {code} yet, so I can't tell you what it covers "
+        "without guessing. Upload the syllabus or your notes on the Upload page and I'll "
+        "answer from them.\n\nIn the meantime, I'm happy to work through a specific concept "
+        "or problem with you."
+    )
+
+
 # ── Prompt assembly + streaming ────────────────────────────────────────────
 
-def _prepare_chat(request: ChatRequest, user: User) -> tuple[str, list[dict], list[dict]]:
+def _prepare_chat(request: ChatRequest, user: User) -> tuple[str, list[dict], list[dict], str | None]:
     """
     Build the system prompt before any bytes are streamed, so storage or auth
     problems surface as proper HTTP errors instead of a truncated stream.
-    Returns (system_prompt, messages, rag_chunks).
+    Returns (system_prompt, messages, rag_chunks, fixed_reply). `fixed_reply` is
+    set when the question is about the course itself and nothing is known about
+    it: small local models invent a syllabus there whatever the prompt says, so
+    the model isn't asked at all.
     """
     course_id = request.course_id
 
@@ -226,8 +271,14 @@ def _prepare_chat(request: ChatRequest, user: User) -> tuple[str, list[dict], li
             for c in rag_chunks
         )
         if rag_chunks
-        else "No course materials matched this question yet. Answer from general knowledge."
+        else "NONE. None of the student's uploaded materials matched this question, so do not "
+             "present anything as coming from their course materials."
     )
+
+    course_name = get_course_name(course_id, user.id)
+    knows_course = bool(rag_chunks) or bool(docs) or course_id in COURSE_CONTEXTS
+    if not knows_course and _asks_about_course(request.message, course_id, course_name):
+        return "", [], [], no_materials_reply(course_name)
 
     # 2. Check for Socratic pivot opportunity
     unresolved    = _load_unresolved(user, course_id)
@@ -245,7 +296,7 @@ def _prepare_chat(request: ChatRequest, user: User) -> tuple[str, list[dict], li
 
     # 3. Build system prompt (works for any course_id, including user-added ones)
     system = BASE_SYSTEM_PROMPT.format(
-        course_name    = get_course_name(course_id, user.id),
+        course_name    = course_name,
         course_context = get_course_context(course_id, user.id)
                          + _build_schedule_context(user, course_id)
                          + _build_documents_context(docs),
@@ -257,10 +308,15 @@ def _prepare_chat(request: ChatRequest, user: User) -> tuple[str, list[dict], li
     # 4. Build message list
     messages = [{"role": m.role, "content": m.content} for m in request.conversation_history]
     messages.append({"role": "user", "content": request.message})
-    return system, messages, rag_chunks
+    return system, messages, rag_chunks, None
 
 
-async def _event_generator(system: str, messages: list[dict], rag_chunks: list[dict]):
+async def _event_generator(system: str, messages: list[dict], rag_chunks: list[dict], fixed_reply: str | None = None):
+    if fixed_reply is not None:
+        yield f"data: {json.dumps({'type': 'text', 'delta': fixed_reply})}\n\n"
+        yield 'data: {"type": "done"}\n\n'
+        return
+
     # 5. Stream tokens
     for chunk in stream_chat(system, messages):
         text = chunk["message"]["content"]
@@ -281,9 +337,9 @@ async def _event_generator(system: str, messages: list[dict], rag_chunks: list[d
 @router.post("/chat")
 async def chat_endpoint(request: ChatRequest, user: User = Depends(current_user)):
     # Embedding the query and reading storage block, so run them off the event loop
-    system, messages, rag_chunks = await run_in_threadpool(_prepare_chat, request, user)
+    system, messages, rag_chunks, fixed_reply = await run_in_threadpool(_prepare_chat, request, user)
     return StreamingResponse(
-        _event_generator(system, messages, rag_chunks),
+        _event_generator(system, messages, rag_chunks, fixed_reply),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

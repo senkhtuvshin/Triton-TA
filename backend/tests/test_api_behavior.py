@@ -62,7 +62,8 @@ def test_chat_stream_shape(client):
 
 def test_chat_without_materials_says_so(client, llm):
     chat(client, "alice", "math20c", "What is a gradient?")
-    assert "No course materials matched this question yet" in llm.last_prompt
+    assert "None of the student's uploaded materials matched" in llm.last_prompt
+    assert "general knowledge" not in llm.last_prompt.split("## Retrieved Course Materials")[1].split("##")[0]
 
 
 def test_reupload_same_file_does_not_duplicate(client):
