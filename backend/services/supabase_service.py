@@ -9,6 +9,8 @@ import logging
 import os
 from collections import Counter
 
+from models.schemas import topic_key
+
 log = logging.getLogger(__name__)
 
 _client_cache = None
@@ -139,7 +141,8 @@ def get_topic_counts(user_id: str, course_id: str, limit: int = 5) -> list[dict]
             .eq("course_id", course_id) \
             .eq("status", "unresolved") \
             .execute()
-        counts = Counter(row["topic"].replace("_", " ") for row in (res.data or []) if row.get("topic"))
+        # Normalize on read too: legacy rows may hold e.g. "\tRecursion".
+        counts = Counter(k for row in (res.data or []) if (k := topic_key(row.get("topic"))))
         return [{"topic": t, "count": n} for t, n in counts.most_common(limit)]
     except Exception:
         return None

@@ -12,6 +12,7 @@ minimum group size.
 from __future__ import annotations
 from collections import Counter
 from fastapi import APIRouter, Depends, HTTPException
+from models.schemas import topic_key
 from services.auth import User, current_user
 from services import supabase_service
 from services.user_storage import course_file, read_json, validate_course_id
@@ -21,10 +22,11 @@ router = APIRouter()
 
 def _local_topic_counts(user_id: str, course_id: str, limit: int = 5) -> list[dict]:
     data = read_json(course_file(user_id, "homework_errors", course_id), {"errors": []})
+    # Normalize on read too: legacy rows may hold e.g. "\tRecursion".
     counts = Counter(
-        e.get("topic", "").replace("_", " ")
+        k
         for e in data.get("errors", [])
-        if e.get("status", "unresolved") == "unresolved" and e.get("topic")
+        if e.get("status", "unresolved") == "unresolved" and (k := topic_key(e.get("topic")))
     )
     return [{"topic": t, "count": n} for t, n in counts.most_common(limit)]
 

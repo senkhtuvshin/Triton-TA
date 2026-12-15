@@ -1,6 +1,20 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import Literal, Optional
 from datetime import datetime
+
+
+def normalize_label(value: str) -> str:
+    """
+    Canonical form of a free-text label such as a homework topic: surrounding
+    whitespace (spaces, tabs, newlines) removed and internal runs of whitespace
+    collapsed to one space, so "\tRecursion" and "Recursion" are the same topic.
+    """
+    return " ".join(value.split())
+
+
+def topic_key(value: str | None) -> str:
+    """Grouping key for topic counts: underscores read as spaces, whitespace normalized."""
+    return normalize_label((value or "").replace("_", " "))
 
 
 # --- Chat ---
@@ -90,6 +104,23 @@ class HomeworkError(BaseModel):
     status: ErrorStatus = "unresolved"
     resolved: bool = False          # kept for backward compat; derived from status
     attempts: int = 1
+
+    @field_validator("topic", "subtopic", mode="before")
+    @classmethod
+    def _normalize_labels(cls, v):
+        # Lenient: also applied when rebuilding stored (possibly legacy) rows.
+        return normalize_label(v) if isinstance(v, str) else v
+
+
+class HomeworkErrorCreate(HomeworkError):
+    """Request body for logging an error: the topic must be non-blank after normalization."""
+
+    @field_validator("topic")
+    @classmethod
+    def _topic_required(cls, v: str) -> str:
+        if not v:
+            raise ValueError("topic must not be blank")
+        return v
 
 
 class HomeworkErrorsResponse(BaseModel):
