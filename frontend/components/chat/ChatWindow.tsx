@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef } from "react";
 import { type ChatMessage } from "@/lib/types";
+import StackedLetters from "@/components/ui/StackedLetters";
 import MessageBubble from "./MessageBubble";
 
 interface ChatWindowProps {
@@ -20,6 +21,13 @@ function starterPrompts(courseCode?: string): string[] {
   ];
 }
 
+// Flat colour chips, like brik's tags. Each colour pair keeps the text readable.
+const CHIP_COLOURS = [
+  "bg-[#FFCD00] text-[#182B49]",
+  "bg-[#CFE0F7] text-[#182B49]",
+  "bg-[#F9CBD5] text-[#182B49]",
+];
+
 export default function ChatWindow({ messages, courseCode, onPrompt }: ChatWindowProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -29,45 +37,47 @@ export default function ChatWindow({ messages, courseCode, onPrompt }: ChatWindo
 
   if (messages.length === 0) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center px-8 text-center bg-[#0F1D30]">
-        {/* Glow orb */}
-        <div className="relative mb-6">
-          <div className="w-20 h-20 rounded-full bg-gradient-to-br from-[#C69214]/30 to-[#182B49] border border-[#C69214]/40 flex items-center justify-center shadow-[0_0_40px_rgba(198,146,20,0.2)]">
-            <span className="text-3xl">🎓</span>
+      <div className="flex-1 overflow-y-auto">
+        <div className="mx-auto flex min-h-full max-w-3xl flex-col justify-center px-5 py-16">
+          <h1
+            className="text-[clamp(2rem,5vw,3.5rem)] font-bold leading-[1.1] tracking-tight"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            <StackedLetters text={`Ask about ${courseCode ?? "your course"}.`} />
+          </h1>
+          <p className="mt-4 max-w-[52ch] text-lg leading-relaxed text-[#182B49]/75">
+            Your TA works through problems with you: it asks guiding questions instead of giving the answer away,
+            and points to the notes you uploaded.
+          </p>
+
+          <p className="mt-10 text-sm font-bold text-[#182B49]/60">Try one of these</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {starterPrompts(courseCode).map((prompt, i) => (
+              <button
+                key={prompt}
+                type="button"
+                onClick={() => onPrompt?.(prompt)}
+                className={`${CHIP_COLOURS[i % CHIP_COLOURS.length]} px-3 py-2 text-left text-sm font-bold transition duration-150
+                  hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#182B49]
+                  focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F4FD1]`}
+              >
+                {prompt}
+              </button>
+            ))}
           </div>
-          <div className="absolute -inset-2 rounded-full border border-[#C69214]/10 animate-ping" />
-        </div>
-
-        <h2 className="text-xl font-semibold text-white mb-2 tracking-tight">
-          Hi! I&apos;m your UCSD TA
-        </h2>
-        <p className="text-white/40 text-sm max-w-xs leading-relaxed">
-          Ask me about your coursework. I&apos;ll guide you to the answer — Socratic method style.
-        </p>
-
-        {/* Starter prompts */}
-        <div className="mt-8 grid grid-cols-1 gap-2 w-full max-w-sm">
-          {starterPrompts(courseCode).map((prompt) => (
-            <button
-              key={prompt}
-              type="button"
-              onClick={() => onPrompt?.(prompt)}
-              className="bg-[#182B49] border border-[#C69214]/15 rounded-xl px-4 py-2.5 text-xs text-white/40 text-left italic hover:border-[#C69214]/35 hover:text-white/60 transition-all cursor-pointer"
-            >
-              &ldquo;{prompt}&rdquo;
-            </button>
-          ))}
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 py-4 bg-[#0F1D30]">
-      {messages.map((msg) => (
-        <MessageBubble key={msg.id} message={msg} />
-      ))}
-      <div ref={bottomRef} />
+    <div className="flex-1 overflow-y-auto">
+      <div className="mx-auto max-w-3xl px-5 pb-6 pt-20">
+        {messages.map((msg) => (
+          <MessageBubble key={msg.id} message={msg} />
+        ))}
+        <div ref={bottomRef} />
+      </div>
     </div>
   );
 }

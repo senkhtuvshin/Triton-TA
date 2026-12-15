@@ -116,13 +116,13 @@ export default function ChatPage() {
   );
 
   return (
-    <>
+    <div className="flex h-full flex-col bg-[var(--page)] text-[#182B49]" style={{ fontFamily: "var(--font-reading), system-ui, sans-serif" }}>
       <ChatWindow messages={messages} courseCode={currentCourse?.code} onPrompt={sendMessage} />
       <ChatInput
         onSend={sendMessage}
         disabled={streaming}
-        placeholder={`Ask your UCSD TA about ${currentCourse?.code ?? courseId.replace(/_/g, " ").toUpperCase()}...`}
+        placeholder={`Ask the TA about ${currentCourse?.code ?? courseId.replace(/_/g, " ").toUpperCase()}`}
       />
-    </>
+    </div>
   );
 }

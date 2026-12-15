@@ -235,7 +235,7 @@ export default function CalendarPage() {
   return (
     <div className="flex flex-col h-full bg-[#0F1D30] overflow-hidden">
       {/* Header */}
-      <div className="shrink-0 px-5 pt-4 pb-3 border-b border-white/10 flex items-center justify-between gap-4">
+      <div className="shrink-0 pl-40 pr-5 pt-4 pb-3 border-b border-white/10 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2">
           <CalendarDays size={18} className="text-[#C69214]" />
           <h1 className="text-white font-bold text-base">Triton Calendar</h1>

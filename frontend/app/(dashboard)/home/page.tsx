@@ -1,265 +1,225 @@
 "use client";
-import { useEffect, useState } from "react";
-import { MessageCircle, FileUp, BarChart2, Timer, BookOpen, CalendarDays, X } from "lucide-react";
-import RadialOrbitalTimeline, { type TimelineItem } from "@/components/ui/radial-orbital-timeline";
-import { getBriefing, getTrendingTopics } from "@/lib/api";
-import type { BriefingResponse, TrendingTopic } from "@/lib/types";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import TideChart from "@/components/home/TideChart";
+import ContourHeadline from "@/components/home/ContourHeadline";
+import AskBox from "@/components/ui/AskBox";
+import { getCalendarEvents, getTrendingTopics } from "@/lib/api";
+import type { CalendarEvent, TrendingTopic } from "@/lib/types";
 import { useCourse } from "@/lib/CourseContext";
+import { display, reading } from "@/lib/fonts";
+import { FINALS_WEEK, daysBetween, parseDay, quarterFor, quarterProgress, startOfDay } from "@/lib/quarters";
+import { buildTide, toDeadlines, type Deadline } from "@/lib/tide";
 
-// ── Static node definitions (badge injected dynamically) ─────────────────
+const displayFont = { fontFamily: "var(--font-display)" };
+const focusRing =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F4FD1]";
 
-function buildTimelineData(staleCount: number): TimelineItem[] {
-  return [
-    {
-      id: 1,
-      title: "Chat with TA",
-      date: "MATH 20C · CSE 12",
-      content:
-        "Ask questions about multivariable calculus or data structures. The Socratic TA guides you to answers through targeted hints rather than giving them away.",
-      category: "Learning",
-      icon: MessageCircle,
-      relatedIds: [5, 3],
-      status: "in-progress",
-      energy: 85,
-      href: "/chat",
-    },
-    {
-      id: 2,
-      title: "Upload PDFs",
-      date: "Course Materials",
-      content:
-        "Upload lecture notes, worksheets, and past exams. They get indexed into the RAG vector store so the TA can cite exact passages when answering.",
-      category: "Setup",
-      icon: FileUp,
-      relatedIds: [1, 3],
-      status: "completed",
-      energy: 100,
-      href: "/upload",
-    },
-    {
-      id: 3,
-      title: "My Progress",
-      date: "Spring 2026",
-      content:
-        "Track which topics you've struggled with across sessions. Homework errors are logged and surfaced as targeted practice suggestions.",
-      category: "Analytics",
-      icon: BarChart2,
-      relatedIds: [1, 4, 5],
-      status: "in-progress",
-      energy: 60,
-      href: "/progress",
-      badge: staleCount,   // injected from briefing
-    },
-    {
-      id: 4,
-      title: "Midterm Countdown",
-      date: "Next Exam",
-      content:
-        "Reads your syllabus JSON to compute exact days until your next midterm or final. Urgency level escalates as the date approaches.",
-      category: "Schedule",
-      icon: Timer,
-      relatedIds: [3, 5],
-      status: "pending",
-      energy: 40,
-      href: "/progress",
-    },
-    {
-      id: 5,
-      title: "Practice Problems",
-      date: "Auto-generated",
-      content:
-        "Problems are suggested based on your past homework errors. Each one links back into the Chat so you can work through it with the TA.",
-      category: "Practice",
-      icon: BookOpen,
-      relatedIds: [1, 3, 4],
-      status: "pending",
-      energy: 30,
-      href: "/chat",
-    },
-    {
-      id: 6,
-      title: "Triton Calendar",
-      date: "Semester View",
-      content:
-        "All your deadlines, exams, and assignments in one place. Study Pulse highlights the days before each exam based on your unresolved errors.",
-      category: "Schedule",
-      icon: CalendarDays,
-      relatedIds: [3, 4],
-      status: "pending",
-      energy: 55,
-      href: "/calendar",
-    },
-  ];
+const weekday = new Intl.DateTimeFormat("en-US", { weekday: "long" });
+const shortDay = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric" });
+const longDay = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "short", day: "numeric" });
+
+/** "today", "tomorrow", "Thursday", or "on Nov 20". */
+function whenDue(day: Date, today: Date): string {
+  const n = daysBetween(today, day);
+  if (n === 0) return "today";
+  if (n === 1) return "tomorrow";
+  if (n > 1 && n < 7) return weekday.format(day);
+  return `on ${shortDay.format(day)}`;
 }
 
-// ── Briefing Banner ──────────────────────────────────────────────────────
-
-function BriefingBanner({
-  briefing,
-  trending,
-  onDismiss,
-}: {
-  briefing:  BriefingResponse;
-  trending:  TrendingTopic[];
-  onDismiss: () => void;
-}) {
-  // ── Getting Started variant (no errors logged yet) ──────────────────────
-  if (briefing.is_new_course) {
-    return (
-      <div className="relative mx-6 mt-4 rounded-xl border border-white/10 bg-white/3 px-4 py-3 flex items-start gap-3">
-        <span className="text-xl shrink-0 mt-0.5">🚀</span>
-        <div className="flex-1 min-w-0">
-          <p className="text-xs font-bold text-[#E8B84B] uppercase tracking-widest mb-1">
-            Getting Started
-          </p>
-          <p className="text-sm text-white/70 leading-relaxed">{briefing.greeting}</p>
-          <div className="flex flex-wrap gap-2 mt-2">
-            {[
-              { step: "1", label: "Upload your syllabus PDF" },
-              { step: "2", label: "Chat with the TA about anything" },
-              { step: "3", label: "Log your first homework error" },
-            ].map(({ step, label }) => (
-              <span key={step} className="inline-flex items-center gap-1.5 text-[10px] text-white/40">
-                <span className="w-4 h-4 rounded-full bg-[#C69214]/20 text-[#C69214] flex items-center justify-center font-bold text-[9px]">
-                  {step}
-                </span>
-                {label}
-              </span>
-            ))}
-          </div>
-        </div>
-        <button onClick={onDismiss} className="shrink-0 text-white/30 hover:text-white/60 transition-colors mt-0.5">
-          <X size={14} />
-        </button>
-      </div>
-    );
-  }
-
-  // ── Returning student variant ─────────────────────────────────────────
-  return (
-    <div className="relative mx-6 mt-4 rounded-xl border border-[#C69214]/30 bg-[#C69214]/8 px-4 py-3 flex items-start gap-3">
-      {/* Triton icon */}
-      <span className="text-xl shrink-0 mt-0.5">🔱</span>
-
-      <div className="flex-1 min-w-0">
-        <p className="text-sm text-white/80 leading-relaxed">{briefing.greeting}</p>
-        <div className="flex items-center gap-3 mt-1.5 flex-wrap">
-          {briefing.has_stale_errors && (
-            <span className="text-[10px] uppercase tracking-widest text-red-400 font-semibold">
-              {briefing.stale_count} unresolved · {briefing.stale_topics.join(", ")}
-            </span>
-          )}
-          {briefing.next_exam_title && briefing.days_until_exam !== undefined && (
-            <span className="text-[10px] uppercase tracking-widest text-[#C69214]/70 font-semibold">
-              {briefing.next_exam_title} in {briefing.days_until_exam}d
-            </span>
-          )}
-        </div>
-
-        {/* Your most frequent unresolved topics (never pooled across users) */}
-        {trending.length > 0 && (
-          <div className="mt-2 pt-2 border-t border-white/10">
-            <p className="text-[10px] uppercase tracking-widest text-white/35 mb-1.5 font-medium">
-              Your open topics
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {trending.map((t) => (
-                <span
-                  key={t.topic}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/10 border border-red-500/25 text-[10px] text-red-400/80 font-medium"
-                >
-                  🔥 {t.topic}
-                  <span className="text-red-400/50">{t.count}</span>
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      <button
-        onClick={onDismiss}
-        className="shrink-0 text-white/30 hover:text-white/60 transition-colors mt-0.5"
-      >
-        <X size={14} />
-      </button>
-    </div>
-  );
-}
-
-// ── Page ─────────────────────────────────────────────────────────────────
+type Loaded = {
+  deadlines: Deadline[];
+  topics: TrendingTopic[];
+  failed: boolean;
+};
 
 export default function HomePage() {
-  const { courseId, courses } = useCourse();
-  const [briefing,        setBriefing]        = useState<BriefingResponse | null>(null);
-  const [dismissed,       setDismissed]       = useState(false);
-  const [briefingLoading, setBriefingLoading] = useState(true);
-  const [trending,        setTrending]        = useState<TrendingTopic[]>([]);
+  const { courseId, courses, currentCourse, refreshKey } = useCourse();
+  const [data, setData] = useState<Loaded | null>(null);
+  const [question, setQuestion] = useState("");
+  const router = useRouter();
+  const today = useMemo(() => startOfDay(new Date()), []);
 
   useEffect(() => {
-    setBriefingLoading(true);
-    setDismissed(false);
-    getBriefing(courseId)
-      .then(setBriefing)
-      .catch(console.error)
-      .finally(() => setBriefingLoading(false));
+    let cancelled = false;
+    setData(null);
+    const eventCalls = courses.map((c) =>
+      getCalendarEvents(c.id).then((r) => r.events.map((e: CalendarEvent) => ({ ...e, courseCode: c.code }))),
+    );
+    Promise.all([
+      Promise.allSettled(eventCalls),
+      courseId ? getTrendingTopics(courseId).then((r) => r.trending).catch(() => []) : Promise.resolve([]),
+    ]).then(([eventResults, topics]) => {
+      if (cancelled) return;
+      const ok = eventResults.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+      const failed = eventResults.length > 0 && eventResults.every((r) => r.status === "rejected");
+      setData({ deadlines: toDeadlines(ok, today), topics: topics.slice(0, 4), failed });
+    });
+    return () => { cancelled = true; };
+  }, [courses, courseId, refreshKey, today]);
 
-    getTrendingTopics(courseId)
-      .then((r) => setTrending(r.trending))
-      .catch(() => setTrending([]));
-  }, [courseId]);
+  const quarter = quarterFor(today);
+  const shownQuarter = quarter.kind === "none" ? null : quarter.quarter;
+  const tide = useMemo(
+    () => (shownQuarter && data ? buildTide(shownQuarter, data.deadlines) : null),
+    [shownQuarter, data],
+  );
+  const upcoming = (data?.deadlines ?? []).filter((d) => d.kind !== "done" && d.kind !== "past" && daysBetween(today, d.day) >= 0);
+  const next = upcoming[0];
 
-  const staleCount   = briefing?.stale_count ?? 0;
-  const timelineData = buildTimelineData(staleCount);
-  const showBanner   = !dismissed && !briefingLoading && briefing !== null;
+  // ── Headline ──────────────────────────────────────────────────────────
+  let headline: string;
+  let subline: string | null = null;
+  if (quarter.kind === "in") {
+    headline = quarter.week === FINALS_WEEK ? "Finals week." : `Week ${quarter.week}.`;
+    if (next) subline = `${next.courseCode} ${next.title} is due ${whenDue(next.day, today)}${next.time ? ` at ${next.time}` : ""}.`;
+    else if (data) subline = "Nothing is due yet.";
+  } else if (quarter.kind === "break") {
+    headline = `${quarter.quarter.name} is done.`;
+    subline = quarter.next
+      ? `${quarter.next.name} starts ${longDay.format(parseDay(quarter.next.start)!)}. Here's how last quarter went.`
+      : "Here's how last quarter went.";
+  } else {
+    headline = "Your quarter, at a glance.";
+  }
+  const openTopics = data?.topics.reduce((n, t) => n + t.count, 0) ?? 0;
 
   return (
-    <div className="relative h-full flex flex-col bg-[#0F1D30] overflow-hidden">
-
-      {/* Animated UCSD blobs */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden">
-        <div className="ucsd-blob-1 absolute w-[600px] h-[600px] opacity-25 blur-[90px]" />
-        <div className="ucsd-blob-2 absolute w-[500px] h-[500px] opacity-20 blur-[80px]" />
-        <div className="ucsd-blob-3 absolute w-[420px] h-[420px] opacity-30 blur-[70px]" />
-        <div
-          className="absolute inset-0 opacity-[0.04]"
-          style={{
-            backgroundImage:
-              "linear-gradient(rgba(198,146,20,0.6) 1px, transparent 1px), linear-gradient(90deg, rgba(198,146,20,0.6) 1px, transparent 1px)",
-            backgroundSize: "60px 60px",
-          }}
-        />
-      </div>
-
-      {/* Title */}
-      <div className="relative shrink-0 px-6 pt-6 pb-1 text-center">
-        <h1 className="text-2xl font-bold text-white tracking-tight drop-shadow-lg">
-          UCSD Course Agent
-        </h1>
-        <p className="text-white/40 text-sm mt-0.5">
-          {courses.length > 0
-            ? courses.map((c) => c.code).join(" · ")
-            : "Spring 2026"}
+    <div
+      className={`${display.variable} ${reading.variable} h-full overflow-y-auto bg-[var(--page)] text-[#182B49]`}
+      style={{ fontFamily: "var(--font-reading), system-ui, sans-serif", ["--page" as string]: "#F5F7FC" }}
+    >
+      <div className="mx-auto max-w-6xl px-5 py-10 sm:px-10 sm:py-14">
+        {/* What the top bar used to say, now part of the page. The menu tab sits to the left. */}
+        <p className="mb-10 text-right text-sm font-bold sm:mb-12">
+          <span style={displayFont}>Triton TA</span>
+          <span className="font-normal text-[#182B49]/60"> for UC San Diego</span>
         </p>
-      </div>
 
-      {/* Daily Triton Briefing */}
-      {briefingLoading && (
-        <div className="relative mx-6 mt-4 h-12 rounded-xl bg-white/5 animate-pulse" />
-      )}
-      {showBanner && (
-        <div className="relative shrink-0">
-          <BriefingBanner
-            briefing={briefing!}
-            trending={trending}
-            onDismiss={() => setDismissed(true)}
-          />
+        {/* ── Hero: headline, ask box ─────────────────────────────── */}
+        <div className="relative z-10 lg:max-w-[58%]">
+          <div className="min-w-0">
+            <ContourHeadline
+              text={headline}
+              style={{ ...displayFont, fontSize: "clamp(2.25rem, 6.5vw, 5.25rem)" }}
+            />
+            <p className="mt-5 max-w-[52ch] text-lg leading-relaxed text-[#182B49]/80 sm:text-xl">
+              {subline ?? "\u00a0"}
+            </p>
+            <div className="mt-8 max-w-xl">
+              <AskBox
+                value={question}
+                onChange={setQuestion}
+                onSubmit={(q) => router.push(`/chat?q=${encodeURIComponent(q)}`)}
+                placeholder={`Ask the TA about ${currentCourse?.code ?? "your course"}`}
+              />
+            </div>
+          </div>
         </div>
-      )}
 
-      {/* Orbital timeline */}
-      <div className="relative flex-1 min-h-0">
-        <RadialOrbitalTimeline timelineData={timelineData} />
+        {/* ── Tide chart ───────────────────────────────────────── */}
+        <section aria-label="Deadlines this quarter" className="relative mt-10 lg:-mt-72">
+          {data?.failed ? (
+            <p className="max-w-[60ch] text-base">
+              Your calendar didn&apos;t load. Check that the backend is running, then refresh this page.
+            </p>
+          ) : tide && shownQuarter ? (
+            <TideChart
+              tide={tide}
+              quarterName={shownQuarter.name}
+              currentWeek={quarter.kind === "in" ? quarter.week : null}
+              next={next ? { courseCode: next.courseCode, title: next.title, when: whenDue(next.day, today) } : undefined}
+              progress={quarter.kind === "in" ? quarterProgress(shownQuarter, today) : null}
+            />
+          ) : (
+            <div className="aspect-[526/142] w-full" aria-hidden="true" />
+          )}
+        </section>
+
+        {/* ── Lists ────────────────────────────────────────────── */}
+        <div className="mt-16 grid gap-12 md:grid-cols-[3fr_2fr]">
+          <section>
+            <h2 className="text-lg font-bold" style={displayFont}>Up next</h2>
+            {data && upcoming.length === 0 && (
+              <p className="mt-3 max-w-[48ch] leading-relaxed text-[#182B49]/75">
+                Nothing is due. When new syllabi are out,{" "}
+                <Link href="/upload" className={`font-bold text-[#1F4FD1] underline underline-offset-4 ${focusRing}`}>
+                  upload them
+                </Link>{" "}
+                or import your Canvas assignments with the Chrome extension.
+              </p>
+            )}
+            <ol className="mt-4">
+              {upcoming.slice(0, 5).map((d) => (
+                <li key={d.id} className="grid grid-cols-[6.5rem_1fr] gap-4 border-t border-[#182B49]/10 py-3">
+                  <span className={d.kind === "soon" ? "font-bold text-[#C8324F]" : "text-[#182B49]/70"}>
+                    {shortDay.format(d.day)}
+                  </span>
+                  <span>
+                    <span className="font-bold">{d.title}</span>
+                    <span className="block text-sm text-[#182B49]/65">
+                      {d.courseCode}
+                      {d.time ? `, ${d.time}` : ""}
+                      {d.kind === "exam" ? ", exam" : ""}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <section>
+            <h2 className="text-lg font-bold" style={displayFont}>Still shaky on</h2>
+            {data && data.topics.length === 0 && (
+              <p className="mt-3 max-w-[40ch] leading-relaxed text-[#182B49]/75">
+                No open mistakes{currentCourse ? ` in ${currentCourse.code}` : ""}. Log a homework problem you got
+                wrong on{" "}
+                <Link href="/progress" className={`font-bold text-[#1F4FD1] underline underline-offset-4 ${focusRing}`}>
+                  Progress
+                </Link>{" "}
+                and it will show up here.
+              </p>
+            )}
+            {data && data.topics.length > 0 && (
+              <>
+                <p className="mt-1 text-sm text-[#182B49]/65">
+                  {openTopics} open {openTopics === 1 ? "mistake" : "mistakes"} in {currentCourse?.code ?? "this course"}
+                </p>
+                <ul className="mt-4">
+                  {data.topics.map((t) => (
+                    <li key={t.topic} className="flex items-center justify-between gap-4 border-t border-[#182B49]/10 py-3">
+                      <span>
+                        <span className="font-bold capitalize">{t.topic}</span>
+                        <span className="ml-2 text-sm text-[#182B49]/65">{t.count}</span>
+                      </span>
+                      <Link
+                        href={`/chat?q=${encodeURIComponent(`Give me a practice problem on ${t.topic}.`)}`}
+                        className={`shrink-0 rounded-sm bg-[#FFCD00] px-3 py-1.5 text-sm font-bold text-[#182B49] hover:bg-[#F2C200] ${focusRing}`}
+                      >
+                        Practice
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
+        </div>
+
+        {/* ── Elsewhere ────────────────────────────────────────── */}
+        <nav aria-label="More" className="mt-16 flex flex-wrap gap-x-8 gap-y-3 border-t border-[#182B49]/10 pt-6">
+          {[
+            { href: "/chat", label: "Open chat" },
+            { href: "/upload", label: "Upload notes" },
+            { href: "/calendar", label: "Open the calendar" },
+          ].map((l) => (
+            <Link key={l.href} href={l.href} className={`font-bold text-[#1F4FD1] underline-offset-4 hover:underline ${focusRing}`}>
+              {l.label}
+            </Link>
+          ))}
+        </nav>
       </div>
     </div>
   );

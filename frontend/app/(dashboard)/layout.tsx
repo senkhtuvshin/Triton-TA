@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { CourseContext } from "@/lib/CourseContext";
 import { useAuth } from "@/lib/AuthContext";
@@ -17,7 +17,8 @@ import {
 } from "@/lib/courseRegistry";
 import type { Course } from "@/lib/types";
 import { listCourses, registerCourse } from "@/lib/api";
-import TopBar from "@/components/layout/TopBar";
+import MenuTab from "@/components/layout/MenuTab";
+import { display, reading } from "@/lib/fonts";
 import Sidebar from "@/components/layout/Sidebar";
 import AuthModal from "@/components/auth/AuthModal";
 
@@ -140,27 +141,71 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // ── Auth gate ───────────────────────────────────────────────────────────────
 
   const showAuthModal = isSupabaseConfigured && !loading && !user;
+
+  // ── Menu drawer ─────────────────────────────────────────────────────────────
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef    = useRef<HTMLElement>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout>>();
+  const cancelClose = () => clearTimeout(closeTimer.current);
+  const openMenu    = () => { cancelClose(); setMenuOpen(true); };
+  const closeMenu   = useCallback(() => { cancelClose(); setMenuOpen(false); }, []);
+  // A short grace period so moving the pointer from the tab into the drawer doesn't close it.
+  const closeSoon   = () => { cancelClose(); closeTimer.current = setTimeout(() => setMenuOpen(false), 250); };
+
+  useEffect(() => {
+    // Keep the closed drawer out of the tab order and away from screen readers.
+    menuRef.current?.toggleAttribute("inert", !menuOpen);
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeMenu(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen, closeMenu]);
   const currentCourse = courses.find((c) => c.id === courseId);
 
   return (
     <CourseContext.Provider value={{ courseId, courses, currentCourse, refreshKey, triggerRefresh }}>
-      <div className="flex flex-col h-screen bg-[#0F1D30]">
-        <TopBar courseId={courseId} />
-        <div className="flex flex-1 overflow-hidden">
-          {hydrated && (
-            <Sidebar
-              courses={courses}
-              courseId={courseId}
-              onCourseChange={setCourseId}
-              onAddCourse={handleAddCourse}
-              onRemoveCourse={handleRemoveCourse}
-              onProblemClick={handleProblemClick}
+      <div
+        className={`${display.variable} ${reading.variable} relative h-screen bg-[#0F1D30]`}
+        style={{ ["--page" as string]: "#F5F7FC" }}
+      >
+        {/* The menu stays out of the way: hover (or tap) the tab in the corner to slide it in. */}
+        {hydrated && (
+          <>
+            <MenuTab
+              label={currentCourse?.code ?? "Menu"}
+              open={menuOpen}
+              onOpen={openMenu}
+              onToggle={() => (menuOpen ? closeMenu() : openMenu())}
             />
-          )}
-          <main className="flex-1 overflow-hidden flex flex-col">
-            {hydrated && children}
-          </main>
-        </div>
+            <div
+              aria-hidden="true"
+              onClick={closeMenu}
+              className={`fixed inset-0 z-40 bg-[#0F1D30]/30 transition-opacity duration-200 ${menuOpen ? "opacity-100" : "pointer-events-none opacity-0"}`}
+            />
+            <nav
+              id="app-menu"
+              ref={menuRef}
+              aria-label="Main menu"
+              onPointerEnter={cancelClose}
+              onPointerLeave={closeSoon}
+              className={`fixed inset-y-0 left-0 z-50 shadow-[6px_0_0_#FFCD00] transition-transform duration-300 ease-out ${menuOpen ? "translate-x-0" : "-translate-x-[calc(100%+8px)]"}`}
+            >
+              <Sidebar
+                courses={courses}
+                courseId={courseId}
+                onCourseChange={setCourseId}
+                onAddCourse={handleAddCourse}
+                onRemoveCourse={handleRemoveCourse}
+                onProblemClick={handleProblemClick}
+                onClose={closeMenu}
+              />
+            </nav>
+          </>
+        )}
+        <main className="flex h-full flex-col overflow-hidden">
+          {hydrated && children}
+        </main>
       </div>
       {showAuthModal && <AuthModal />}
     </CourseContext.Provider>

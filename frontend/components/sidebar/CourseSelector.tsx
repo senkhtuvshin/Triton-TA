@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpen, Plus, Trash2 } from "lucide-react";
 import type { Course } from "@/lib/types";
-import GradientPillButton from "@/components/ui/gradient-pill-button";
+import DrawerItem from "@/components/layout/DrawerItem";
 import AddCourseModal from "@/components/sidebar/AddCourseModal";
 import DeleteCourseModal from "@/components/sidebar/DeleteCourseModal";
 
@@ -13,6 +13,8 @@ interface CourseSelectorProps {
   onChange: (id: string) => void;
   onAdd: (code: string, name: string) => void;
   onRemove: (id: string) => void;
+  /** Called after a course is picked, e.g. to close the drawer. */
+  onNavigate?: () => void;
 }
 
 export default function CourseSelector({
@@ -21,6 +23,7 @@ export default function CourseSelector({
   onChange,
   onAdd,
   onRemove,
+  onNavigate,
 }: CourseSelectorProps) {
   const router = useRouter();
   const [showAddModal,    setShowAddModal]    = useState(false);
@@ -35,9 +38,9 @@ export default function CourseSelector({
 
   return (
     <div className="px-3 mb-4">
-      <p className="text-white/40 text-xs uppercase tracking-widest mb-3 px-1">Courses</p>
+      <p className="mb-2 px-1 text-sm font-bold text-white/50">Courses</p>
 
-      <div className="flex flex-col gap-2 items-start">
+      <div className="flex flex-col gap-1">
         {courses.map((course) => {
           const isHovered = hoveredId === course.id;
           const isActive  = selected === course.id;
@@ -45,20 +48,23 @@ export default function CourseSelector({
           return (
             <div
               key={course.id}
-              className="flex items-center gap-1.5"
+              className="flex items-center gap-1"
               onMouseEnter={() => setHoveredId(course.id)}
               onMouseLeave={() => setHoveredId(null)}
             >
-              <GradientPillButton
+              <div className="min-w-0 flex-1">
+              <DrawerItem
                 icon={<BookOpen size={18} />}
                 label={course.code}
-                sublabel={course.name || undefined}
+                sublabel={course.name && course.name !== course.code ? course.name : undefined}
                 active={isActive}
                 onClick={() => {
                   onChange(course.id);
                   router.push(`/course/${course.id}`);
+                  onNavigate?.();
                 }}
               />
+              </div>
 
               {/* Trash — fades in on hover, sits beside the pill (no absolute hacks) */}
               <button
@@ -70,6 +76,7 @@ export default function CourseSelector({
                 className={`shrink-0 w-7 h-7 rounded-md flex items-center justify-center z-50
                   text-red-400 hover:text-red-500 hover:bg-red-500/15
                   transition-all duration-150
+                  focus-visible:opacity-100 focus-visible:pointer-events-auto
                   ${isHovered ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"}`}
               >
                 <Trash2 size={14} strokeWidth={2} />
@@ -78,23 +85,14 @@ export default function CourseSelector({
           );
         })}
 
-        {/* ── Add Course pill ───────────────────────────────────────────────── */}
+        {/* ── Add course ─────────────────────────────────────────────────── */}
         <button
+          type="button"
           onClick={() => setShowAddModal(true)}
-          className="relative h-10 rounded-full flex items-center overflow-hidden
-            border border-dashed border-white/15 hover:border-[#C69214]/50
-            text-white/35 hover:text-[#E8B84B] cursor-pointer
-            transition-colors duration-200"
-          style={{ width: "40px", transition: "width 400ms cubic-bezier(0.4,0,0.2,1), border-color 200ms, color 200ms" }}
-          onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.width = "212px"; }}
-          onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.width = "40px"; }}
+          className="mt-1 flex w-full items-center gap-3 border-2 border-dashed border-white/20 px-3 py-2.5 text-left font-bold text-white/60 transition duration-150 hover:border-[#FFCD00] hover:text-[#FFCD00] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFCD00]"
         >
-          <span className="shrink-0 flex items-center justify-center" style={{ width: 40 }}>
-            <Plus size={16} />
-          </span>
-          <span className="whitespace-nowrap text-[11px] uppercase tracking-wider font-medium pr-3">
-            Add Course
-          </span>
+          <Plus size={18} />
+          Add a course
         </button>
       </div>
 
