@@ -1,5 +1,5 @@
 /**
- * Triton Smart-Scrape — Popup Logic
+ * Triton TA for Canvas — Popup Logic
  *
  * Flow:
  *   1. On open: ask content script for scrape data (or load from storage)
@@ -191,14 +191,14 @@ function displayScrape(data) {
   const charLen = data?.text?.length || 0;
   if (data?.canvasImport) {
     const ci = data.canvasImport;
-    setScrapeStatus(ci.error ? "Canvas assignments: not read"
-                             : `${ci.assignments.length} Canvas assignments`);
+    setScrapeStatus(ci.error ? "Couldn't read assignments"
+                             : `${ci.assignments.length} assignment${ci.assignments.length === 1 ? "" : "s"}`);
   } else if (charLen >= 200) {
-    setScrapeStatus(`${charLen.toLocaleString()} chars captured`);
+    setScrapeStatus(`${charLen.toLocaleString()} characters of text`);
   } else {
     // Scrape ran but found little or nothing — still show the button,
     // just reflect the low character count so the user knows.
-    setScrapeStatus(charLen > 0 ? `${charLen} chars (low — try scrolling)` : "Ready to Sync");
+    setScrapeStatus(charLen > 0 ? `Only ${charLen} characters: try scrolling` : "Ready");
   }
 
   elPdfCount.textContent  = `${data?.pdfLinks?.length || 0} PDFs`;
@@ -327,7 +327,7 @@ elSendBtn.addEventListener("click", async () => {
     // Clear pending docs
     chrome.storage.local.set({ pendingGDocs: [] });
 
-    showStatus("ok", `✓ Extracted ${totalEvents} event${totalEvents !== 1 ? "s" : ""} for ${courseId}`);
+    showStatus("ok", `Found ${totalEvents} event${totalEvents !== 1 ? "s" : ""} for ${courseId}. They're on your calendar.`);
     setStatus("success");
 
     if (results.length) {
@@ -336,7 +336,7 @@ elSendBtn.addEventListener("click", async () => {
         i ? [document.createElement("br"), document.createTextNode(line)] : [document.createTextNode(line)]));
     }
   } catch (err) {
-    showStatus("error", `✗ ${err.message}`);
+    showStatus("error", err.message);
     refreshAccount();          // a rejected session signs the popup out
   } finally {
     setSending(false);
@@ -370,11 +370,11 @@ async function importCanvasAssignments(courseId, apiBase) {
       host: ci.host, canvasCourseId: ci.canvasCourseId, timeZone: ci.timeZone,
       assignments: ci.assignments,
     });
-    const skipped = r.skipped_no_due_date ? `, ${r.skipped_no_due_date} without a due date skipped` : "";
-    showStatus("ok", `✓ ${courseId}: ${r.created} added, ${r.updated} updated, ${r.unchanged} unchanged${skipped}`);
+    const skipped = r.skipped_no_due_date ? ` Skipped ${r.skipped_no_due_date} with no due date.` : "";
+    showStatus("ok", `${courseId}: added ${r.created}, updated ${r.updated}, ${r.unchanged} already up to date.${skipped}`);
     setStatus("success");
   } catch (err) {
-    showStatus("error", `✗ ${err.message}`);
+    showStatus("error", err.message);
     setStatus("error");
     refreshAccount();          // a rejected session signs the popup out
   } finally {
@@ -426,8 +426,8 @@ function showStatus(type, msg) {
 
 /**
  * Update the char-count badge in the summary row.
- * Falls back to "Ready to Sync" when scrapeData is null/empty.
+ * Falls back to "Ready" when scrapeData is null/empty.
  */
 function setScrapeStatus(text) {
-  elCharCount.textContent = text ?? "Ready to Sync";
+  elCharCount.textContent = text ?? "Ready";
 }

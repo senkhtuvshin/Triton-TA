@@ -278,9 +278,9 @@ Use a separate, throwaway Supabase project. The live tests won't run unless the 
 
 Open `chrome://extensions`, turn on Developer mode, choose **Load unpacked**, and select `chrome-extension/`. In the popup:
 
-1. Open **Supabase project** and enter the project URL and its **publishable (anon) key**. The anon key is public by design; the web app ships it too. The popup refuses secret and service-role keys.
+1. Open **Supabase project (setup)** and enter the project URL and its **publishable (anon) key**. The anon key is public by design; the web app ships it too. The popup refuses secret and service-role keys.
 2. Sign in with your Triton TA email and password. The extension keeps its own Supabase session and sends that session's access token to the backend. It doesn't use the development bypass.
-3. Open a Canvas page and press **Send to Agent**:
+3. Open a Canvas page and press **Send to Triton TA**:
    - On a course's **Assignments** page (`/courses/:id/assignments`), it runs the structured Canvas import.
    - On other pages, it sends the page text to Smart Ingest.
 
@@ -357,7 +357,7 @@ The script:
 │   │   ├── home/                  # Tide chart, King Triton, contour headline
 │   │   └── …                      # Chat, calendar, upload, menu
 │   └── lib/                       # API client, auth and course context, types, quarter dates
-└── chrome-extension/              # Triton Smart-Scrape (Manifest V3)
+└── chrome-extension/              # Triton TA for Canvas (Manifest V3)
     ├── canvas_scrape.js           # Canvas assignments API client
     ├── auth.js                    # Extension's own Supabase session
     └── tests/                     # node:test unit tests

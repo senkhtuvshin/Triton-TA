@@ -18,9 +18,9 @@ from services.supabase_service import check_storage_config
 check_auth_config()
 check_storage_config()
 
-app = FastAPI(title="UCSD Course Agent API", version="1.0.0")
+app = FastAPI(title="Triton TA API", version="1.0.0")
 
-# Include Chrome extension origins so the Smart-Scrape extension can reach the API.
+# Include Chrome extension origins so the Triton TA extension can reach the API.
 # In production, replace the wildcard with your deployed domain.
 _default_origins = "http://localhost:3000,http://localhost:3001"
 cors_origins = os.getenv("CORS_ORIGINS", _default_origins).split(",")
@@ -28,7 +28,7 @@ cors_origins = os.getenv("CORS_ORIGINS", _default_origins).split(",")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
-    allow_origin_regex=r"chrome-extension://.*",  # Chrome Smart-Scrape extension
+    allow_origin_regex=r"chrome-extension://.*",  # the Triton TA Chrome extension
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -45,4 +45,4 @@ app.include_router(courses.router,   prefix="/api")
 
 @app.get("/health")
 async def health_check():
-    return {"status": "ok", "service": "UCSD Course Agent"}
+    return {"status": "ok", "service": "Triton TA"}

@@ -3,17 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Triton Smart-Scrape</title>
+  <title>Triton TA for Canvas</title>
+  <!-- Same fonts as the website. Offline, the popup falls back to the system font. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Unbounded:wght@600;700&display=swap" />
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
-  <!-- Header -->
   <header>
     <div class="logo">
-      <span class="logo-icon">🔱</span>
+      <svg class="logo-mark" width="30" height="30" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><rect width="16" height="16" fill="#182B49"/><rect x="3" y="1" width="1" height="1" fill="#C69214"/><rect x="7" y="1" width="1" height="1" fill="#C69214"/><rect x="8" y="1" width="1" height="1" fill="#C69214"/><rect x="12" y="1" width="1" height="1" fill="#C69214"/><rect x="3" y="2" width="1" height="1" fill="#FFCD00"/><rect x="4" y="2" width="1" height="1" fill="#FFCD00"/><rect x="7" y="2" width="1" height="1" fill="#FFCD00"/><rect x="8" y="2" width="1" height="1" fill="#FFCD00"/><rect x="11" y="2" width="1" height="1" fill="#FFCD00"/><rect x="12" y="2" width="1" height="1" fill="#FFCD00"/><rect x="3" y="3" width="1" height="1" fill="#FFCD00"/><rect x="4" y="3" width="1" height="1" fill="#FFCD00"/><rect x="7" y="3" width="1" height="1" fill="#FFCD00"/><rect x="8" y="3" width="1" height="1" fill="#FFCD00"/><rect x="11" y="3" width="1" height="1" fill="#FFCD00"/><rect x="12" y="3" width="1" height="1" fill="#FFCD00"/><rect x="3" y="4" width="1" height="1" fill="#FFCD00"/><rect x="4" y="4" width="1" height="1" fill="#FFCD00"/><rect x="7" y="4" width="1" height="1" fill="#FFCD00"/><rect x="8" y="4" width="1" height="1" fill="#FFCD00"/><rect x="11" y="4" width="1" height="1" fill="#FFCD00"/><rect x="12" y="4" width="1" height="1" fill="#FFCD00"/><rect x="3" y="5" width="1" height="1" fill="#FFCD00"/><rect x="4" y="5" width="1" height="1" fill="#FFCD00"/><rect x="5" y="5" width="1" height="1" fill="#FFCD00"/><rect x="6" y="5" width="1" height="1" fill="#FFCD00"/><rect x="7" y="5" width="1" height="1" fill="#FFCD00"/><rect x="8" y="5" width="1" height="1" fill="#FFCD00"/><rect x="9" y="5" width="1" height="1" fill="#FFCD00"/><rect x="10" y="5" width="1" height="1" fill="#FFCD00"/><rect x="11" y="5" width="1" height="1" fill="#FFCD00"/><rect x="12" y="5" width="1" height="1" fill="#FFCD00"/><rect x="4" y="6" width="1" height="1" fill="#C69214"/><rect x="5" y="6" width="1" height="1" fill="#FFCD00"/><rect x="6" y="6" width="1" height="1" fill="#FFCD00"/><rect x="7" y="6" width="1" height="1" fill="#FFCD00"/><rect x="8" y="6" width="1" height="1" fill="#FFCD00"/><rect x="9" y="6" width="1" height="1" fill="#FFCD00"/><rect x="10" y="6" width="1" height="1" fill="#FFCD00"/><rect x="11" y="6" width="1" height="1" fill="#C69214"/><rect x="7" y="7" width="1" height="1" fill="#FFCD00"/><rect x="8" y="7" width="1" height="1" fill="#FFCD00"/><rect x="7" y="8" width="1" height="1" fill="#FFCD00"/><rect x="8" y="8" width="1" height="1" fill="#FFCD00"/><rect x="7" y="9" width="1" height="1" fill="#FFCD00"/><rect x="8" y="9" width="1" height="1" fill="#FFCD00"/><rect x="7" y="10" width="1" height="1" fill="#FFCD00"/><rect x="8" y="10" width="1" height="1" fill="#FFCD00"/><rect x="2" y="11" width="1" height="1" fill="#8EB1EA"/><rect x="7" y="11" width="1" height="1" fill="#FFCD00"/><rect x="8" y="11" width="1" height="1" fill="#FFCD00"/><rect x="13" y="11" width="1" height="1" fill="#8EB1EA"/><rect x="1" y="12" width="1" height="1" fill="#8EB1EA"/><rect x="2" y="12" width="1" height="1" fill="#1F4FD1"/><rect x="3" y="12" width="1" height="1" fill="#8EB1EA"/><rect x="6" y="12" width="1" height="1" fill="#8EB1EA"/><rect x="7" y="12" width="1" height="1" fill="#FFCD00"/><rect x="8" y="12" width="1" height="1" fill="#FFCD00"/><rect x="9" y="12" width="1" height="1" fill="#8EB1EA"/><rect x="12" y="12" width="1" height="1" fill="#8EB1EA"/><rect x="13" y="12" width="1" height="1" fill="#1F4FD1"/><rect x="14" y="12" width="1" height="1" fill="#8EB1EA"/><rect x="0" y="13" width="1" height="1" fill="#1F4FD1"/><rect x="1" y="13" width="1" height="1" fill="#1F4FD1"/><rect x="2" y="13" width="1" height="1" fill="#1F4FD1"/><rect x="3" y="13" width="1" height="1" fill="#1F4FD1"/><rect x="4" y="13" width="1" height="1" fill="#1F4FD1"/><rect x="5" y="13" width="1" height="1" fill="#1F4FD1"/><rect x="6" y="13" width="1" height="1" fill="#1F4FD1"/><rect x="7" y="13" width="1" height="1" fill="#1F4FD1"/><rect x="8" y="13" width="1" height="1" fill="#1F4FD1"/><rect x="9" y="13" width="1" height="1" fill="#1F4FD1"/><rect x="10" y="13" width="1" height="1" fill="#1F4FD1"/><rect x="11" y="13" width="1" height="1" fill="#1F4FD1"/><rect x="12" y="13" width="1" height="1" fill="#1F4FD1"/><rect x="13" y="13" width="1" height="1" fill="#1F4FD1"/><rect x="14" y="13" width="1" height="1" fill="#1F4FD1"/><rect x="15" y="13" width="1" height="1" fill="#1F4FD1"/><rect x="0" y="14" width="1" height="1" fill="#1F4FD1"/><rect x="1" y="14" width="1" height="1" fill="#1F4FD1"/><rect x="2" y="14" width="1" height="1" fill="#8EB1EA"/><rect x="3" y="14" width="1" height="1" fill="#1F4FD1"/><rect x="4" y="14" width="1" height="1" fill="#1F4FD1"/><rect x="5" y="14" width="1" height="1" fill="#1F4FD1"/><rect x="6" y="14" width="1" height="1" fill="#1F4FD1"/><rect x="7" y="14" width="1" height="1" fill="#1F4FD1"/><rect x="8" y="14" width="1" height="1" fill="#8EB1EA"/><rect x="9" y="14" width="1" height="1" fill="#1F4FD1"/><rect x="10" y="14" width="1" height="1" fill="#1F4FD1"/><rect x="11" y="14" width="1" height="1" fill="#1F4FD1"/><rect x="12" y="14" width="1" height="1" fill="#1F4FD1"/><rect x="13" y="14" width="1" height="1" fill="#1F4FD1"/><rect x="14" y="14" width="1" height="1" fill="#8EB1EA"/><rect x="15" y="14" width="1" height="1" fill="#1F4FD1"/><rect x="0" y="15" width="1" height="1" fill="#1F4FD1"/><rect x="1" y="15" width="1" height="1" fill="#1F4FD1"/><rect x="2" y="15" width="1" height="1" fill="#1F4FD1"/><rect x="3" y="15" width="1" height="1" fill="#1F4FD1"/><rect x="4" y="15" width="1" height="1" fill="#1F4FD1"/><rect x="5" y="15" width="1" height="1" fill="#1F4FD1"/><rect x="6" y="15" width="1" height="1" fill="#1F4FD1"/><rect x="7" y="15" width="1" height="1" fill="#1F4FD1"/><rect x="8" y="15" width="1" height="1" fill="#1F4FD1"/><rect x="9" y="15" width="1" height="1" fill="#1F4FD1"/><rect x="10" y="15" width="1" height="1" fill="#1F4FD1"/><rect x="11" y="15" width="1" height="1" fill="#1F4FD1"/><rect x="12" y="15" width="1" height="1" fill="#1F4FD1"/><rect x="13" y="15" width="1" height="1" fill="#1F4FD1"/><rect x="14" y="15" width="1" height="1" fill="#1F4FD1"/><rect x="15" y="15" width="1" height="1" fill="#1F4FD1"/></svg>
       <div>
-        <div class="logo-title">Triton Smart-Scrape</div>
-        <div class="logo-sub">UCSD Course Agent</div>
+        <div class="logo-title">Triton <span class="logo-tag">TA</span></div>
+        <div class="logo-sub">for Canvas</div>
       </div>
     </div>
     <div id="status-dot" class="dot dot-idle" title="Not on a Canvas page"></div>
@@ -21,7 +24,7 @@
 
   <!-- Account -->
   <div id="account-section" class="section">
-    <div class="section-label">Account</div>
+    <div class="section-label">Your account</div>
 
     <div id="signed-in" style="display:none;">
       <div class="row">
@@ -31,15 +34,17 @@
     </div>
 
     <form id="signin-form" style="display:none;">
-      <input id="email-input" type="email" placeholder="Email" class="input" autocomplete="username" required />
-      <input id="password-input" type="password" placeholder="Password" class="input mt4" autocomplete="current-password" required />
-      <button id="signin-btn" class="btn btn-primary mt4" type="submit">Sign in</button>
+      <label class="field-label" for="email-input">Email</label>
+      <input id="email-input" type="email" placeholder="you@ucsd.edu" class="input" autocomplete="username" required />
+      <label class="field-label mt4" for="password-input">Password</label>
+      <input id="password-input" type="password" class="input" autocomplete="current-password" required />
+      <button id="signin-btn" class="btn btn-primary mt8" type="submit">Sign in</button>
     </form>
 
-    <details id="project-settings" class="mt4">
-      <summary class="section-label">Supabase project</summary>
+    <details id="project-settings" class="mt8">
+      <summary class="section-label">Supabase project (setup)</summary>
       <input id="supabase-url-input" type="url" placeholder="https://your-project.supabase.co" class="input input-sm mt4" />
-      <input id="supabase-key-input" type="text" placeholder="Publishable (anon) key — never the secret key" class="input input-sm mt4" spellcheck="false" />
+      <input id="supabase-key-input" type="text" placeholder="Publishable (anon) key, never the secret key" class="input input-sm mt4" spellcheck="false" />
       <button id="save-project-btn" class="btn btn-sm mt4" type="button">Save project</button>
     </details>
 
@@ -48,16 +53,16 @@
 
   <!-- Page info -->
   <div id="page-info" class="section">
-    <div class="section-label">Current Page</div>
+    <div class="section-label">This page</div>
     <div id="page-title" class="page-title">—</div>
     <div id="page-url" class="page-url">—</div>
   </div>
 
-  <!-- Scraped content summary -->
+  <!-- What was found on the page -->
   <div id="scrape-summary" class="section" style="display:none;">
     <div class="row">
-      <span class="section-label">Scraped</span>
-      <span id="char-count" class="badge badge-gold">0 chars</span>
+      <span class="section-label">Found on this page</span>
+      <span id="char-count" class="badge badge-gold">Ready</span>
     </div>
     <div class="row mt4">
       <span id="pdf-count"  class="badge">0 PDFs</span>
@@ -67,42 +72,30 @@
 
   <!-- Google Docs queued -->
   <div id="gdoc-section" class="section" style="display:none;">
-    <div class="section-label">Google Docs Queued</div>
+    <div class="section-label">Google Docs to send</div>
     <ul id="gdoc-list" class="item-list"></ul>
   </div>
 
   <!-- PDF links -->
   <div id="pdf-section" class="section" style="display:none;">
-    <div class="section-label">PDF Links Found</div>
+    <div class="section-label">PDF links on this page</div>
     <ul id="pdf-list" class="item-list"></ul>
   </div>
 
-  <!-- Settings -->
+  <!-- Where to send it -->
   <div class="section">
-    <div class="section-label">Target Course</div>
-    <div class="row">
-      <input
-        id="course-input"
-        type="text"
-        placeholder="e.g. math20c or cse12"
-        class="input"
-      />
-    </div>
-    <div class="row mt4">
-      <span class="section-label" style="margin-bottom:0;">API URL</span>
-      <input
-        id="api-input"
-        type="text"
-        placeholder="http://localhost:8000"
-        class="input input-sm"
-      />
+    <label class="section-label" for="course-input">Send to course</label>
+    <input id="course-input" type="text" placeholder="hius_146" class="input" />
+    <div class="row mt8">
+      <label class="field-label" for="api-input" style="margin:0;">Server</label>
+      <input id="api-input" type="text" placeholder="http://localhost:8000" class="input input-sm" />
     </div>
   </div>
 
   <!-- Actions -->
   <div id="action-section" class="section" style="display:none;">
     <button id="send-btn" class="btn btn-primary" disabled>
-      <span id="send-label">Send to Agent</span>
+      <span id="send-label">Send to Triton TA</span>
       <span id="send-spinner" class="spinner" style="display:none;"></span>
     </button>
     <div id="send-status" class="status-msg" style="display:none;"></div>
@@ -110,12 +103,12 @@
 
   <!-- Not on Canvas -->
   <div id="not-canvas" class="section center">
-    <p class="muted">Navigate to a Canvas course page<br>to enable scraping.</p>
+    <p class="muted">Open a Canvas course page, like its Assignments page, to send your deadlines to Triton TA.</p>
   </div>
 
   <!-- Result -->
   <div id="result-section" class="section" style="display:none;">
-    <div class="section-label">Extraction Result</div>
+    <div class="section-label">What happened</div>
     <div id="result-body" class="result-card"></div>
   </div>
 
