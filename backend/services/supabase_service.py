@@ -286,6 +286,28 @@ def add_document(user_id: str, doc: dict) -> dict | None:
         return None
 
 
+# Every table that holds per-course rows. Deleting a course clears all of them.
+COURSE_TABLES = ("assignments", "homework_errors", "documents_registry")
+
+
+def delete_course_rows(user_id: str, course_id: str) -> bool:
+    """
+    Delete this user's rows for one course from every table (calendar events,
+    homework mistakes, document list). Returns False if any delete failed, so
+    the caller can report it; running it again is safe.
+    """
+    c = _client()
+    if not c:
+        return False
+    try:
+        for table in COURSE_TABLES:
+            c.table(table).delete().eq("user_id", user_id).eq("course_id", course_id).execute()
+        return True
+    except Exception:
+        log.exception("Deleting course %s failed", course_id)
+        return False
+
+
 def delete_documents(user_id: str, course_id: str, file_name: str | None = None) -> bool:
     """Remove this user's registry rows for a course (optionally one file)."""
     c = _client()

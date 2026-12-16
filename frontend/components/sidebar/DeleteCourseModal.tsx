@@ -6,7 +6,7 @@ import { deleteCourseData } from "@/lib/api";
 
 interface DeleteCourseModalProps {
   course: Course;
-  onConfirm: (courseId: string) => void;   // called after the delete
+  onConfirm: (courseId: string) => void;   // called only after the server deleted everything
   onClose: () => void;
 }
 
@@ -23,10 +23,9 @@ export default function DeleteCourseModal({ course, onConfirm, onClose }: Delete
     try {
       await deleteCourseData(course.id);
       onConfirm(course.id);      // parent removes it from the list and redirects
-    } catch {
-      setError("Its saved data couldn't be deleted, but it will still come off your course list.");
-      // Even if the backend call fails, remove it from the list after a beat
-      setTimeout(() => onConfirm(course.id), 1500);
+    } catch (err) {
+      // Keep the course on the list so nothing is left behind out of sight; deleting again is safe.
+      setError(err instanceof Error ? err.message : "The course couldn't be deleted. Try again.");
     } finally {
       setLoading(false);
     }
@@ -50,12 +49,13 @@ export default function DeleteCourseModal({ course, onConfirm, onClose }: Delete
           <h3 id="delete-course-title" className="text-xl font-bold" style={{ fontFamily: "var(--font-display)" }}>
             Remove {course.code}?
           </h3>
-          {/* Says what actually happens: see delete_course in backend/routers/courses.py */}
+          {/* Matches what delete_course in backend/routers/courses.py removes */}
           <div id="delete-course-body" className="mt-3 space-y-2 text-[#182B49]/80">
-            <p>This takes it off your course list and deletes the notes you uploaded for it. That can&apos;t be undone.</p>
-            <p className="text-sm text-[#182B49]/65">
-              Your logged mistakes for it are kept. Depending on how the app is set up, its calendar events may be kept too.
+            <p>
+              This deletes everything saved for {course.code}: its calendar events, the mistakes you logged, its
+              syllabus and the notes you uploaded. It also comes off your course list.
             </p>
+            <p className="text-sm font-bold text-[#182B49]/70">This can&apos;t be undone.</p>
           </div>
 
           {error && <p className="mt-3 text-sm font-bold text-[#C8324F]">{error}</p>}

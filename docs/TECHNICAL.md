@@ -135,7 +135,7 @@ On other Canvas pages (for example a syllabus), the extension still sends page t
 
 | Kind | What it checks | How to run | Result |
 |---|---|---|---|
-| Backend unit/API tests (mocked) | Token verification (valid, forged, expired, wrong issuer, …); every route requires sign-in; cross-user read/change/delete is blocked in local and Supabase storage modes; Canvas import regressions; TA honesty without course materials, past vs. upcoming deadlines and answer labels; topic normalization; legacy-data claim script | `cd backend && pytest` | 139 passed, 6 skipped (the 6 live tests), including 12 Canvas import, 19 chat grounding and 11 topic tests |
+| Backend unit/API tests (mocked) | Token verification (valid, forged, expired, wrong issuer, …); every route requires sign-in; cross-user read/change/delete is blocked in local and Supabase storage modes; Canvas import regressions; TA honesty without course materials, past vs. upcoming deadlines and answer labels; topic normalization; deleting a course removes all of its data; legacy-data claim script | `cd backend && pytest` | 148 passed, 6 skipped (the 6 live tests), including 12 Canvas import, 19 chat grounding, 11 topic and 9 course-deletion tests |
 | Extension unit tests (mocked) | Sign-in and token handling; Canvas API pagination, `while(1);` prefix, time zone, one item per assignment, `lock_at` never used as due date | `cd chrome-extension && npm test` (`node --test`) | 20 passing |
 | Frontend checks | Type check, lint, Vitest unit tests (per-account course lists, quarter weeks and tide chart, mascot messages, pixel-art sprites), production build | `cd frontend && npx tsc --noEmit && npm run lint && npm test && npm run build` | 18 tests pass; type check and lint clean; the build runs in CI |
 | Live integration tests | Real tokens from a Supabase test project; tampered tokens rejected; Bob can't read, change or delete Alice's rows through the API; direct REST access denied for a signed-in user and for the bare anon key; old `trending_topics` view not public | See [below](#testing-against-a-supabase-test-project) | 6 tests; skipped in CI (needs credentials) |
@@ -160,6 +160,7 @@ Backend test files:
 - `test_api_behavior.py`: general behavior, including the positive control that an owner can retrieve their own document
 - `test_chat_grounding.py`: the TA doesn't invent course content, sees past and upcoming deadlines separately, and labels what each answer is based on
 - `test_topic_normalization.py`: homework topics are trimmed and whitespace variants are counted as one topic
+- `test_course_delete.py`: deleting a course removes its calendar events, mistakes, syllabus and notes in both storage modes, leaves other users' copies alone, and keeps the course listed when a delete fails so it can be retried
 
 When a known bug is found, add a test marked `@pytest.mark.xfail(strict=True)` with the confirmed reason. When a fix makes it pass, pytest fails until the marker is removed.
 
@@ -368,7 +369,6 @@ The script:
 - **RLS policies are not verified.** Direct table access is revoked, so tests never reach them. Verifying them would need a test that temporarily grants access in a throwaway project.
 - **Signed-out sessions keep working until the token expires.** Tokens are checked locally (signature and expiry), so a token stays valid for up to its lifetime after sign-out (Supabase default: 1 hour).
 - **Live tests are manual.** They need a Supabase test project and credentials, so CI skips them.
-- **Course deletion is inconsistent.** It deletes documents and local calendar files, but keeps homework mistakes, and in Supabase mode it also keeps calendar events. That contradicts what the delete dialog says.
 - **The course list is always local.** In Supabase mode, only calendar events, homework mistakes and the document registry are stored in Postgres.
 - **The extension only works with `*.supabase.co` projects** unless you add your auth domain to `host_permissions`.
 - **Requires a local LLM.** Chat and extraction need Ollama running; there is no hosted-model option.
