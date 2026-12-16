@@ -277,7 +277,10 @@ export async function deleteCourseData(courseId: string): Promise<{ deleted: str
     method: "DELETE",
     headers: await authHeaders(),
   });
-  if (!res.ok) throw new Error(`Delete course failed: ${res.status}`);
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(typeof body?.detail === "string" ? body.detail : `The course couldn't be deleted (error ${res.status}).`);
+  }
   return res.json();
 }
 

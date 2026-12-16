@@ -61,7 +61,7 @@ The full write-ups, with file names and test results, are in [docs/TECHNICAL.md]
 
 ## How I tested it
 
-- **139 automated server tests.** They cover sign-in, users not being able to see each other's data, the Canvas import, the TA not making things up, and more.
+- **148 automated server tests.** They cover sign-in, users not being able to see each other's data, the Canvas import, the TA not making things up, deleting a course completely, and more.
 - **20 extension tests and 18 website tests.**
 - **6 tests against a real Supabase test project.** For example, they check that a second account can't read or change the first account's data.
 - **By hand, with two test accounts:** a real Canvas course, and making sure each account only saw its own stuff.
@@ -94,7 +94,6 @@ Then open http://localhost:3000. Real accounts with Supabase, the Chrome extensi
 
 - It isn't online yet. I want to add a demo mode with sample data so people can try it without making an account.
 - The local AI model is small, so it still slips sometimes. The "I don't know this course" reply is guaranteed, but other answers depend on the model following its instructions.
-- Deleting a course doesn't delete everything yet (logged mistakes are kept).
 - Quarter dates are typed in by hand for now.
 
 The full list is in [docs/TECHNICAL.md](docs/TECHNICAL.md#known-limitations-and-next-steps).

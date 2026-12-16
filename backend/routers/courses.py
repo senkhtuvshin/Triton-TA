@@ -9,7 +9,7 @@ A course id like "cse12" is only a label: two users with "cse12" have
 completely separate courses, documents and calendars.
 """
 from __future__ import annotations
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from services.auth import User, current_user
 from services import supabase_service
@@ -55,26 +55,38 @@ async def add_course(body: CourseIn, user: User = Depends(current_user)):
     return {"id": body.id, "code": body.code, "name": body.name}
 
 
+# Per-course local files: calendar events, the seeded or extracted syllabus, homework mistakes.
+COURSE_FILE_KINDS = ("calendar", "syllabi", "homework_errors")
+
+
 @router.delete("/courses/{course_id}")
 async def delete_course(course_id: str, user: User = Depends(current_user)):
     """
-    Remove one of the caller's courses: its registry entry, local calendar and
-    syllabus files, indexed documents and document-list entries. Other users'
-    courses with the same id are untouched. Homework errors are kept.
+    Remove one of the caller's courses and everything saved for it: calendar
+    events, homework mistakes, the syllabus, uploaded notes (search index and
+    document list), and finally the course-list entry. Other users' courses
+    with the same id are untouched.
+
+    The data goes first and the list entry last. If a database delete fails,
+    this returns 503 and the course stays on the list, so the student can try
+    again (repeating a delete is safe).
     """
     validate_course_id(course_id)
-    _save_courses(user.id, [c for c in _load_courses(user.id) if c["id"] != course_id])
+
+    if supabase_service.use_supabase(user):
+        if not supabase_service.delete_course_rows(user.id, course_id):
+            raise HTTPException(
+                status_code=503,
+                detail="Couldn't finish deleting this course's saved data. It's still on your list; try again.",
+            )
 
     files_removed = [
         f"{kind}/{course_id}"
-        for kind in ("calendar", "syllabi")
+        for kind in COURSE_FILE_KINDS
         if remove_file(course_file(user.id, kind, course_id))
     ]
-
     index_removed = delete_course_index(user.id, course_id)
-    if supabase_service.use_supabase(user):
-        supabase_service.delete_documents(user.id, course_id)
-    else:
-        save_registry(user.id, [d for d in load_registry(user.id) if d["course_id"] != course_id])
+    save_registry(user.id, [d for d in load_registry(user.id) if d["course_id"] != course_id])
 
+    _save_courses(user.id, [c for c in _load_courses(user.id) if c["id"] != course_id])
     return {"deleted": course_id, "files_removed": files_removed, "documents_removed": index_removed}
