@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Triton Smart-Scrape",
-  "version": "1.2.0",
-  "description": "Capture Canvas course content and send it to Triton TA for calendar extraction, signed in with your own account.",
+  "name": "Triton TA for Canvas",
+  "version": "1.3.0",
+  "description": "Send your Canvas assignments and their exact due times to your Triton TA calendar, signed in with your own account.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -10,7 +10,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Triton Smart-Scrape"
+    "default_title": "Triton TA for Canvas"
   },
   "background": {
     "service_worker": "background.js",

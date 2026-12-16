@@ -1,5 +1,5 @@
 /**
- * Triton Smart-Scrape — Background Service Worker
+ * Triton TA for Canvas — Background Service Worker
  *
  * Holds the user's Supabase session (see auth.js) and makes authenticated
  * calls to the Triton backend on behalf of the popup. Only the popup may send

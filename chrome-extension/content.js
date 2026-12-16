@@ -1,5 +1,5 @@
 /**
- * Triton Smart-Scrape — Content Script
+ * Triton TA for Canvas — Content Script
  * Runs on Canvas / Instructure pages.
  *
  * Three scrape targets:
@@ -13,7 +13,7 @@
 (function () {
   "use strict";
 
-  const TAG = "[Triton Smart-Scrape]";
+  const TAG = "[Triton TA]";
 
   // ── Target A: Canvas native text ──────────────────────────────────────
   //
@@ -257,20 +257,18 @@
       a.dataset.tritonInjected = "1";
 
       const btn = document.createElement("button");
-      btn.textContent = "⬇ Sync to Triton";
-      btn.title = "Send this Google Doc to UCSD Course Agent for event extraction";
+      btn.textContent = "Add to Triton TA";
+      btn.title = "Queue this Google Doc; open the Triton TA popup to send its dates to your calendar";
       btn.style.cssText = `
         display: inline-block;
         margin-left: 8px;
         padding: 2px 8px;
-        border-radius: 12px;
-        background: linear-gradient(45deg, #C69214, #E8B84B);
-        color: #0F1D30;
+        background: #FFCD00;
+        color: #182B49;
+        border: 2px solid #182B49;
         font-size: 11px;
         font-weight: 700;
-        border: none;
         cursor: pointer;
-        letter-spacing: 0.05em;
         vertical-align: middle;
       `;
       btn.addEventListener("click", (e) => {
@@ -280,8 +278,8 @@
           const pending = res.pendingGDocs || [];
           if (!pending.includes(docId)) pending.push(docId);
           chrome.storage.local.set({ pendingGDocs: pending });
-          btn.textContent = "✓ Queued";
-          btn.style.background = "#10B981";
+          btn.textContent = "Queued: open the Triton TA popup";
+          btn.style.background = "#D5F0EA";
           console.log(`${TAG} Google Doc queued: ${docId}`);
         });
       });

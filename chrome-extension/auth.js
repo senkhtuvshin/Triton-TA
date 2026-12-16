@@ -1,5 +1,5 @@
 /**
- * Triton Smart-Scrape — Supabase sign-in for the extension.
+ * Triton TA for Canvas — Supabase sign-in for the extension.
  *
  * The extension signs in as the user with their own Supabase session and sends
  * that session's access token to the backend, which verifies it like any web
