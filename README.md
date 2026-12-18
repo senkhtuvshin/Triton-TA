@@ -2,7 +2,7 @@
 
 A study helper for UCSD classes. It reads your own course notes, pulls your deadlines out of Canvas, keeps track of the homework problems you got wrong, and has a TA (King Triton) who asks you questions instead of just giving you the answer.
 
-![Home page: the quarter drawn as a tide, with King Triton](docs/screenshots/home.jpg)
+![Home page in week 6: the quarter drawn as a tide, with King Triton](docs/screenshots/home.jpg)
 
 > **Demo video:** _coming soon_ (a 90-second walkthrough)
 >
@@ -34,14 +34,16 @@ So I wanted one place that:
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/chat.jpg" alt="Chat: King Triton says he has no materials for the course instead of guessing, then answers a deadline question from the calendar"></td>
-    <td><img src="docs/screenshots/calendar.jpg" alt="Calendar with Sun God's speech bubble and the take-home final imported from Canvas"></td>
+    <td><img src="docs/screenshots/chat.jpg" alt="Chat: asked about the chain rule, King Triton remembers the logged Homework 4 mistake and asks a guiding question, citing two passages from the uploaded notes"></td>
+    <td><img src="docs/screenshots/calendar.jpg" alt="Calendar for February with four courses, Sun God's warning about tomorrow's deadline, and striped study-pulse weeks before exams"></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/progress.jpg" alt="Progress page with Warren Bear"></td>
+    <td><img src="docs/screenshots/progress.jpg" alt="Progress page: three logged MATH 20C mistakes, one unresolved, with Warren Bear"></td>
     <td><img src="docs/screenshots/menu.jpg" alt="The menu, with a UCSD landmark for each page"></td>
   </tr>
 </table>
+
+<sub>The screenshots use a made-up Winter 2027 quarter (four courses, sample notes and mistakes) on a local test account, not my real classes. The chat answer is a real, unedited reply from the local model.</sub>
 
 ## Two bugs I'm glad I found
 

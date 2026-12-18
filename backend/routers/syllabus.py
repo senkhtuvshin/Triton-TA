@@ -1,6 +1,6 @@
 """
 GET /api/syllabus/{course_id} — Countdown + suggested problems + all events.
-Reads only the verified caller's syllabus and calendar files.
+Reads only the verified caller's syllabus, calendar and mistakes.
 """
 from fastapi import APIRouter, Depends
 from services.auth import User, current_user
@@ -14,8 +14,8 @@ router = APIRouter()
 @router.get("/syllabus/{course_id}", response_model=SyllabusResponse)
 async def get_syllabus(course_id: str, user: User = Depends(current_user)):
     validate_course_id(course_id)
-    exam_info = get_next_exam(user.id, course_id)
-    suggested = get_suggested_problems(user.id, course_id)
+    exam_info = get_next_exam(user, course_id)
+    suggested = get_suggested_problems(user, course_id)
     syllabus = load_syllabus(user.id, course_id)
 
     next_exam = None

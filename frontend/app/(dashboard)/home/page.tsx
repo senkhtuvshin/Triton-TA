@@ -13,6 +13,7 @@ import { useCourse } from "@/lib/CourseContext";
 import { display, reading } from "@/lib/fonts";
 import { FINALS_WEEK, daysBetween, parseDay, quarterFor, quarterProgress, startOfDay } from "@/lib/quarters";
 import { buildTide, toDeadlines, type Deadline } from "@/lib/tide";
+import { appNow } from "@/lib/today";
 
 const displayFont = { fontFamily: "var(--font-display)" };
 const focusRing =
@@ -42,7 +43,7 @@ export default function HomePage() {
   const [data, setData] = useState<Loaded | null>(null);
   const [question, setQuestion] = useState("");
   const router = useRouter();
-  const today = useMemo(() => startOfDay(new Date()), []);
+  const today = useMemo(() => startOfDay(appNow()), []);
 
   useEffect(() => {
     let cancelled = false;

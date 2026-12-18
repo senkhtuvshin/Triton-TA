@@ -1,0 +1,554 @@
+{
+ "_about": "Made-up sample data for screenshots and the demo. Not a real student, schedule or set of notes. Times are Pacific (PST).",
+ "quarter": "Winter 2027",
+ "preview_today": "2027-02-09",
+ "timezone": "America/Los_Angeles",
+ "courses": [
+  {
+   "id": "cse12",
+   "code": "CSE 12",
+   "name": "Basic Data Structures and Object-Oriented Design",
+   "events": [
+    {
+     "title": "PA1: Array lists",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-01-14",
+     "due_at": "2027-01-14T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 4,
+     "description": "",
+     "completed": true
+    },
+    {
+     "title": "PA2: Linked lists",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-01-21",
+     "due_at": "2027-01-21T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 4,
+     "description": "",
+     "completed": true
+    },
+    {
+     "title": "PA3: Recursion",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-01-28",
+     "due_at": "2027-01-28T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 4,
+     "description": "",
+     "completed": true
+    },
+    {
+     "title": "PA4: Stacks and queues",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-02-04",
+     "due_at": "2027-02-04T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 4,
+     "description": "",
+     "completed": true
+    },
+    {
+     "title": "Midterm review session",
+     "type": "LECTURE",
+     "due_date": "2027-02-09",
+     "due_at": "2027-02-09T18:00:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 0,
+     "description": "Optional review in Center Hall 101",
+     "completed": false
+    },
+    {
+     "title": "Midterm exam",
+     "type": "EXAM",
+     "due_date": "2027-02-10",
+     "due_at": "2027-02-10T19:00:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 25,
+     "description": "Covers linked lists, stacks and queues, recursion, and Big-O",
+     "completed": false
+    },
+    {
+     "title": "PA5: Binary search trees",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-02-18",
+     "due_at": "2027-02-18T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 4,
+     "description": "",
+     "completed": false
+    },
+    {
+     "title": "PA6: Heaps",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-02-25",
+     "due_at": "2027-02-25T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 4,
+     "description": "",
+     "completed": false
+    },
+    {
+     "title": "PA7: Hash tables",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-03-04",
+     "due_at": "2027-03-04T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 4,
+     "description": "",
+     "completed": false
+    },
+    {
+     "title": "PA8: Sorting",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-03-11",
+     "due_at": "2027-03-11T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 4,
+     "description": "",
+     "completed": false
+    },
+    {
+     "title": "Final exam",
+     "type": "EXAM",
+     "due_date": "2027-03-16",
+     "due_at": "2027-03-16T11:30:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 35,
+     "description": "Cumulative, with extra weight on trees, heaps and hashing",
+     "completed": false
+    }
+   ],
+   "mistakes": [
+    {
+     "homework_id": "PA3",
+     "problem": "2",
+     "topic": "recursion",
+     "subtopic": "base case",
+     "description": "Forgot the base case for an empty list, so the method kept recursing past the end.",
+     "status": "unresolved",
+     "attempts": 2,
+     "recorded_at": "2027-01-29T21:00:00+00:00"
+    },
+    {
+     "homework_id": "PA4",
+     "problem": "1",
+     "topic": "linked lists",
+     "subtopic": "removing the head",
+     "description": "Didn't update head when removing the first node, so the list still pointed at the old node.",
+     "status": "unresolved",
+     "attempts": 1,
+     "recorded_at": "2027-02-05T21:00:00+00:00"
+    },
+    {
+     "homework_id": "PA2",
+     "problem": "4",
+     "topic": "Big-O",
+     "subtopic": "nested loops",
+     "description": "Said O(n) for a loop inside another loop over the same list. It's O(n²).",
+     "status": "reviewing",
+     "attempts": 1,
+     "recorded_at": "2027-01-22T21:00:00+00:00"
+    }
+   ],
+   "notes": {
+    "file_name": "cse12_week5_notes.pdf",
+    "document_type": "lecture_notes",
+    "text": "CSE 12 Week 5 notes: linked lists and recursion (sample notes)\n\nSingly linked lists\nA singly linked list stores each value in a node. Each node holds its data and a reference to the next node. The list keeps a reference to the first node, called the head, and often to the last node, called the tail. The last node's next reference is null.\n\nRemoving from a linked list\nTo remove the first node, set head to head.next. If the list becomes empty, the tail must also be set to null. A common bug is removing the first node without updating head, which leaves the list pointing at the old node.\nTo remove a node in the middle, find the node before it and set its next reference to skip over the removed node.\n\nRuntime\nGetting the element at index i takes O(i) time, because you have to walk from the head. Adding at the front is O(1). Adding at the end is O(1) if the list keeps a tail reference, and O(n) if it doesn't.\n\nRecursion\nA recursive method solves a problem by calling itself on a smaller version of the same problem. Every recursive method needs a base case that stops the recursion, and every recursive call must move toward that base case. For a linked list, the base case is usually an empty list (a null node).\nExample: the length of a list is 0 if the node is null, and otherwise 1 plus the length of the rest of the list.\nForgetting the base case causes infinite recursion, which ends in a StackOverflowError.\n\nBig-O reminders\nA single loop over n items is O(n). A loop inside a loop, where both run over the same n items, is O(n^2). Dropping constants: O(2n) is still O(n)."
+   }
+  },
+  {
+   "id": "math20c",
+   "code": "MATH 20C",
+   "name": "Calculus and Analytic Geometry for Science and Engineering",
+   "events": [
+    {
+     "title": "Homework 1",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-01-08",
+     "due_at": "2027-01-08T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 2,
+     "description": "",
+     "completed": true
+    },
+    {
+     "title": "Homework 2",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-01-15",
+     "due_at": "2027-01-15T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 2,
+     "description": "",
+     "completed": true
+    },
+    {
+     "title": "Homework 3",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-01-22",
+     "due_at": "2027-01-22T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 2,
+     "description": "",
+     "completed": true
+    },
+    {
+     "title": "Homework 4",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-01-29",
+     "due_at": "2027-01-29T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 2,
+     "description": "",
+     "completed": true
+    },
+    {
+     "title": "Homework 5",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-02-05",
+     "due_at": "2027-02-05T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 2,
+     "description": "",
+     "completed": true
+    },
+    {
+     "title": "Homework 6",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-02-12",
+     "due_at": "2027-02-12T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 2,
+     "description": "",
+     "completed": false
+    },
+    {
+     "title": "Homework 7",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-02-19",
+     "due_at": "2027-02-19T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 2,
+     "description": "",
+     "completed": false
+    },
+    {
+     "title": "Homework 8",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-02-26",
+     "due_at": "2027-02-26T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 2,
+     "description": "",
+     "completed": false
+    },
+    {
+     "title": "Homework 9",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-03-05",
+     "due_at": "2027-03-05T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 2,
+     "description": "",
+     "completed": false
+    },
+    {
+     "title": "Midterm 1",
+     "type": "EXAM",
+     "due_date": "2027-01-25",
+     "due_at": "2027-01-25T20:00:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 20,
+     "description": "Vectors, dot and cross products, lines and planes",
+     "completed": true
+    },
+    {
+     "title": "Midterm 2",
+     "type": "EXAM",
+     "due_date": "2027-02-22",
+     "due_at": "2027-02-22T20:00:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 20,
+     "description": "Partial derivatives, the chain rule, gradients, Lagrange multipliers",
+     "completed": false
+    },
+    {
+     "title": "Final exam",
+     "type": "EXAM",
+     "due_date": "2027-03-13",
+     "due_at": "2027-03-13T08:00:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 40,
+     "description": "Cumulative",
+     "completed": false
+    }
+   ],
+   "mistakes": [
+    {
+     "homework_id": "Homework 4",
+     "problem": "3",
+     "topic": "chain rule",
+     "subtopic": "multivariable",
+     "description": "Left out the term from the inner function when differentiating along a curve.",
+     "status": "unresolved",
+     "attempts": 1,
+     "recorded_at": "2027-01-30T21:00:00+00:00"
+    },
+    {
+     "homework_id": "Homework 5",
+     "problem": "6",
+     "topic": "Lagrange multipliers",
+     "subtopic": "setting up the system",
+     "description": "Forgot the constraint equation, so I had two equations for three unknowns.",
+     "status": "reviewing",
+     "attempts": 2,
+     "recorded_at": "2027-02-06T21:00:00+00:00"
+    },
+    {
+     "homework_id": "Homework 2",
+     "problem": "5",
+     "topic": "dot product",
+     "subtopic": "angle between vectors",
+     "description": "Had my calculator in degrees when the answer needed radians.",
+     "status": "mastered",
+     "attempts": 1,
+     "recorded_at": "2027-01-16T21:00:00+00:00"
+    }
+   ],
+   "notes": {
+    "file_name": "math20c_chain_rule_notes.pdf",
+    "document_type": "lecture_notes",
+    "text": "MATH 20C notes: the multivariable chain rule and gradients (sample notes)\n\nPartial derivatives\nFor a function f(x, y), the partial derivative with respect to x treats y as a constant. It measures how f changes as only x changes.\n\nThe chain rule along a curve\nIf z = f(x, y), and x and y both depend on t, then\ndz/dt = (partial f / partial x)(dx/dt) + (partial f / partial y)(dy/dt).\nEach variable contributes one term. A common mistake is leaving out one of the terms, or forgetting to multiply by dx/dt or dy/dt.\n\nGradients\nThe gradient of f is the vector of its partial derivatives: grad f = (f_x, f_y). It points in the direction where f increases fastest, and its length is that fastest rate of increase. The gradient is perpendicular to the level curves of f.\n\nDirectional derivatives\nThe rate of change of f in the direction of a unit vector u is the dot product of grad f and u.\n\nLagrange multipliers\nTo find the largest or smallest value of f(x, y) subject to a constraint g(x, y) = c, solve\ngrad f = lambda * grad g, together with g(x, y) = c.\nWith two variables that's three equations for three unknowns (x, y and lambda). Forgetting the constraint equation leaves too few equations."
+   }
+  },
+  {
+   "id": "hius_146",
+   "code": "HIUS 146",
+   "name": "Race, Riots, and Violence in U.S. History",
+   "events": [
+    {
+     "title": "Unit 1 reflection",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-01-15",
+     "due_at": "2027-01-15T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 5,
+     "description": "",
+     "completed": true
+    },
+    {
+     "title": "Unit 2 reflection",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-01-29",
+     "due_at": "2027-01-29T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 5,
+     "description": "",
+     "completed": true
+    },
+    {
+     "title": "Midterm essay",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-02-12",
+     "due_at": "2027-02-12T17:00:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 25,
+     "description": "4–5 pages on the 1965 Watts uprising, using two primary sources",
+     "completed": false
+    },
+    {
+     "title": "Unit 3 reflection",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-02-26",
+     "due_at": "2027-02-26T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 5,
+     "description": "",
+     "completed": false
+    },
+    {
+     "title": "Unit 4 reflection",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-03-12",
+     "due_at": "2027-03-12T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 5,
+     "description": "",
+     "completed": false
+    },
+    {
+     "title": "Take-home final essay",
+     "type": "EXAM",
+     "due_date": "2027-03-17",
+     "due_at": "2027-03-17T14:30:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 35,
+     "description": "Compare the 1965 and 1992 Los Angeles uprisings",
+     "completed": false
+    }
+   ],
+   "mistakes": [
+    {
+     "homework_id": "Unit 1 reflection",
+     "problem": "feedback",
+     "topic": "thesis statement",
+     "subtopic": "making an argument",
+     "description": "My thesis summarized the reading instead of making a claim the essay could argue.",
+     "status": "unresolved",
+     "attempts": 1,
+     "recorded_at": "2027-01-20T21:00:00+00:00"
+    }
+   ],
+   "notes": {
+    "file_name": "hius146_unit3_notes.pdf",
+    "document_type": "lecture_notes",
+    "text": "HIUS 146 Unit 3 notes: Watts 1965 and the Kerner Commission (sample notes)\n\nThe Watts uprising, 1965\nIn August 1965, a traffic stop in the Watts neighborhood of Los Angeles escalated into six days of unrest. Thirty-four people were killed, more than a thousand were injured, and about four thousand were arrested. The California National Guard was sent in.\nHistorians connect the uprising to long-running grievances in Watts: police abuse, housing segregation, unemployment, and poor public services.\nIn class we compared how newspapers at the time described the events as a \"riot\" with how many residents described them as a rebellion against those conditions.\n\nThe Kerner Commission\nAfter more uprisings in 1967, including in Newark and Detroit, President Lyndon Johnson appointed the National Advisory Commission on Civil Disorders, known as the Kerner Commission. Its 1968 report concluded that the main causes were white racism, segregation and poverty, not outside agitators, and warned that the country was moving toward two separate and unequal societies. It recommended large investments in jobs, housing and schools, most of which were not carried out.\n\nConnecting to 1992\nIn April 1992, the acquittal of the police officers who beat Rodney King set off several days of unrest in Los Angeles. Our final essay asks how the causes and responses in 1992 compare with 1965.\n\nWriting tip from section\nA thesis should make a claim that someone could disagree with, not just summarize the readings."
+   }
+  },
+  {
+   "id": "cogs_9",
+   "code": "COGS 9",
+   "name": "Introduction to Data Science",
+   "events": [
+    {
+     "title": "Problem set 1",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-01-11",
+     "due_at": "2027-01-11T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 6,
+     "description": "",
+     "completed": true
+    },
+    {
+     "title": "Problem set 2",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-01-25",
+     "due_at": "2027-01-25T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 6,
+     "description": "",
+     "completed": true
+    },
+    {
+     "title": "Problem set 3",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-02-08",
+     "due_at": "2027-02-08T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 6,
+     "description": "",
+     "completed": true
+    },
+    {
+     "title": "Problem set 4",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-02-22",
+     "due_at": "2027-02-22T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 6,
+     "description": "",
+     "completed": false
+    },
+    {
+     "title": "Problem set 5",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-03-08",
+     "due_at": "2027-03-08T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 6,
+     "description": "",
+     "completed": false
+    },
+    {
+     "title": "Quiz 1",
+     "type": "QUIZ",
+     "due_date": "2027-01-21",
+     "due_at": "2027-01-21T11:00:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 5,
+     "description": "",
+     "completed": true
+    },
+    {
+     "title": "Quiz 2",
+     "type": "QUIZ",
+     "due_date": "2027-02-04",
+     "due_at": "2027-02-04T11:00:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 5,
+     "description": "",
+     "completed": true
+    },
+    {
+     "title": "Quiz 3",
+     "type": "QUIZ",
+     "due_date": "2027-02-18",
+     "due_at": "2027-02-18T11:00:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 5,
+     "description": "",
+     "completed": false
+    },
+    {
+     "title": "Quiz 4",
+     "type": "QUIZ",
+     "due_date": "2027-03-04",
+     "due_at": "2027-03-04T11:00:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 5,
+     "description": "",
+     "completed": false
+    },
+    {
+     "title": "Data lab: sampling",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-02-10",
+     "due_at": "2027-02-10T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 4,
+     "description": "",
+     "completed": false
+    },
+    {
+     "title": "Final project",
+     "type": "ASSIGNMENT",
+     "due_date": "2027-03-19",
+     "due_at": "2027-03-19T23:59:00-08:00",
+     "timezone": "America/Los_Angeles",
+     "weight": 30,
+     "description": "Short data analysis report and notebook",
+     "completed": false
+    }
+   ],
+   "mistakes": [
+    {
+     "homework_id": "Problem set 3",
+     "problem": "4",
+     "topic": "confidence intervals",
+     "subtopic": "interpretation",
+     "description": "Wrote that there's a 95% chance the true mean is in my interval. The 95% describes the method, not one interval.",
+     "status": "unresolved",
+     "attempts": 1,
+     "recorded_at": "2027-02-08T21:00:00+00:00"
+    },
+    {
+     "homework_id": "Problem set 1",
+     "problem": "2",
+     "topic": "sampling bias",
+     "subtopic": "convenience samples",
+     "description": "Treated a survey of my own friends as a random sample.",
+     "status": "mastered",
+     "attempts": 1,
+     "recorded_at": "2027-01-12T21:00:00+00:00"
+    }
+   ],
+   "notes": {
+    "file_name": "cogs9_week6_notes.pdf",
+    "document_type": "lecture_notes",
+    "text": "COGS 9 Week 6 notes: sampling and confidence intervals (sample notes)\n\nSamples and populations\nA population is everyone we want to learn about. A sample is the part we actually measure. A simple random sample gives every member of the population the same chance of being picked.\n\nSampling bias\nA convenience sample, like surveying your own friends, is easy to collect but usually not representative. Results from a biased sample can be wrong no matter how large the sample is.\n\nConfidence intervals\nA 95% confidence interval comes from a method that, if we repeated the sampling many times, would capture the true value in about 95% of the intervals it produced.\nIt's wrong to say there's a 95% chance that the true mean is inside one particular interval. The true mean is fixed; the interval is what changes from sample to sample.\nWider intervals come from smaller samples or more variable data. Collecting more data makes the interval narrower.\n\nBootstrapping\nWhen we can't resample the population, we can resample our sample with replacement many times, compute the statistic each time, and use the middle 95% of those results as an approximate confidence interval."
+   }
+  }
+ ]
+}

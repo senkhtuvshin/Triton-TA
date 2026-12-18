@@ -19,6 +19,7 @@ from models.schemas import (
 from services.rag_service import retrieve_context
 from services.llm_service import generate_deep_dive, generate_briefing
 from services.countdown_service import get_next_exam
+from services import clock
 from models.prompts import get_course_name as _get_course_name
 from services.auth import User, current_user
 from services import supabase_service
@@ -80,7 +81,7 @@ def _update_error(user: User, course_id: str, error_id: str, updates: dict) -> H
 @router.get("/homework-errors/{course_id}/briefing", response_model=BriefingResponse)
 async def get_briefing(course_id: str, user: User = Depends(current_user)):
     errors = load_errors_for_user(user, course_id)
-    now    = datetime.now(timezone.utc)
+    now    = clock.now_utc()
     cutoff = now - timedelta(hours=24)
 
     stale = []
@@ -97,7 +98,7 @@ async def get_briefing(course_id: str, user: User = Depends(current_user)):
 
     stale_topics = list({k for e in stale if (k := topic_key(e.get("topic")))})
 
-    next_exam  = get_next_exam(user.id, course_id)
+    next_exam  = get_next_exam(user, course_id)
     exam_title = next_exam["exam_title"]     if next_exam else None
     days_until = next_exam["days_remaining"] if next_exam else None
 
