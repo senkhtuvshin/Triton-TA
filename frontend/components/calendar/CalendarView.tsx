@@ -5,6 +5,7 @@ import type { CalendarEvent, Course } from "@/lib/types";
 import { EVENT_COLORS, EVENT_INK, EVENT_LABELS, formatDueTime } from "@/lib/types";
 import StackedLetters from "@/components/ui/StackedLetters";
 import { courseColor } from "./CourseFilter";
+import { appNow } from "@/lib/today";
 
 // ── Types ─────────────────────────────────────────────────────────────────
 
@@ -165,7 +166,7 @@ function MonthGrid({
   onSelectDay: (day: string) => void;
   selectedDay: string | null;
 }) {
-  const today   = toIso(new Date());
+  const today   = toIso(appNow());
   const total   = daysInMonth(year, month);
   const offset  = firstDayOfMonth(year, month);
   const cells: (number | null)[] = [
@@ -250,7 +251,7 @@ function WeekGrid({
   onSelectDay: (day: string) => void;
   selectedDay: string | null;
 }) {
-  const today = toIso(new Date());
+  const today = toIso(appNow());
   const days  = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const eventsByDate = useEventsByDate(events);
 
@@ -388,7 +389,7 @@ export default function CalendarView({
   unresolvedTopics,
   onToggleComplete, onDelete,
 }: CalendarViewProps) {
-  const today      = new Date();
+  const today      = appNow();
   const [view,     setView]        = useState<ViewMode>("month");
   const [year,     setYear]        = useState(today.getFullYear());
   const [month,    setMonth]       = useState(today.getMonth());
@@ -430,7 +431,7 @@ export default function CalendarView({
   };
 
   const goToday = () => {
-    const d = new Date();
+    const d = appNow();
     setYear(d.getFullYear());
     setMonth(d.getMonth());
     const ws = new Date(d);

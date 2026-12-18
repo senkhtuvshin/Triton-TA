@@ -28,6 +28,7 @@ from models.prompts import (
 from services.rag_service import retrieve_context
 from services.llm_service import stream_chat
 from services.auth import User, current_user
+from services import clock
 
 router = APIRouter()
 
@@ -100,7 +101,7 @@ def _build_schedule_context(user: User, course_id: str) -> str:
     # past events out entirely made the TA say the calendar was empty when asked
     # "when was my final essay?"; mixing them made small local models (llama3.2)
     # report a past exam as "next".
-    today    = date.today().isoformat()
+    today    = clock.today().isoformat()
     upcoming = [e for e in dated if e["due_date"] >= today]
     past     = [e for e in dated if e["due_date"] < today][-15:]      # the most recent ones
 

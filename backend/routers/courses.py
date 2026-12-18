@@ -12,12 +12,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from services.auth import User, current_user
-from services import supabase_service
-from services.rag_service import delete_course_index
-from services.user_storage import (
-    course_file, load_registry, read_json, remove_file, save_registry,
-    user_path, validate_course_id, write_json,
-)
+from services.course_data import CourseDataError, delete_course_data
+from services.user_storage import read_json, user_path, validate_course_id, write_json
 
 router = APIRouter()
 
@@ -55,10 +51,6 @@ async def add_course(body: CourseIn, user: User = Depends(current_user)):
     return {"id": body.id, "code": body.code, "name": body.name}
 
 
-# Per-course local files: calendar events, the seeded or extracted syllabus, homework mistakes.
-COURSE_FILE_KINDS = ("calendar", "syllabi", "homework_errors")
-
-
 @router.delete("/courses/{course_id}")
 async def delete_course(course_id: str, user: User = Depends(current_user)):
     """
@@ -72,21 +64,12 @@ async def delete_course(course_id: str, user: User = Depends(current_user)):
     again (repeating a delete is safe).
     """
     validate_course_id(course_id)
-
-    if supabase_service.use_supabase(user):
-        if not supabase_service.delete_course_rows(user.id, course_id):
-            raise HTTPException(
-                status_code=503,
-                detail="Couldn't finish deleting this course's saved data. It's still on your list; try again.",
-            )
-
-    files_removed = [
-        f"{kind}/{course_id}"
-        for kind in COURSE_FILE_KINDS
-        if remove_file(course_file(user.id, kind, course_id))
-    ]
-    index_removed = delete_course_index(user.id, course_id)
-    save_registry(user.id, [d for d in load_registry(user.id) if d["course_id"] != course_id])
-
+    try:
+        removed = delete_course_data(user, course_id)
+    except CourseDataError:
+        raise HTTPException(
+            status_code=503,
+            detail="Couldn't finish deleting this course's saved data. It's still on your list; try again.",
+        )
     _save_courses(user.id, [c for c in _load_courses(user.id) if c["id"] != course_id])
-    return {"deleted": course_id, "files_removed": files_removed, "documents_removed": index_removed}
+    return {"deleted": course_id, **removed}

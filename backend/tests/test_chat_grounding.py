@@ -85,8 +85,6 @@ def test_another_users_materials_do_not_count(client, llm):
 # calendar. Only upcoming events reached the prompt, which then claimed the
 # calendar had nothing.
 
-from datetime import date as real_date
-
 CANVAS_ITEMS = [
     {"canvas_assignment_id": "1196491", "title": "Unit 1 Reflections and Comments",
      "due_at": "2026-10-03T06:59:59Z", "lock_at": "2026-12-07T07:59:59Z"},
@@ -106,14 +104,8 @@ def import_hius(client, user="alice"):
 
 
 def freeze_today(monkeypatch, y, m, d):
-    import routers.chat as chat_router
-
-    class FrozenDate(real_date):
-        @classmethod
-        def today(cls):
-            return real_date(y, m, d)
-
-    monkeypatch.setattr(chat_router, "date", FrozenDate)
+    """Make the server's "today" a fixed date (services.clock reads TRITON_PREVIEW_TODAY)."""
+    monkeypatch.setenv("TRITON_PREVIEW_TODAY", f"{y:04d}-{m:02d}-{d:02d}")
 
 
 def section(prompt: str, name: str) -> str:

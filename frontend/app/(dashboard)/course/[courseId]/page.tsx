@@ -11,6 +11,7 @@ import EventFormModal from "@/components/calendar/EventFormModal";
 import { courseColor } from "@/components/calendar/CourseFilter";
 import PageTiles from "@/components/layout/PageTiles";
 import { Geisel } from "@/components/brand/Landmarks";
+import { appNow } from "@/lib/today";
 
 const displayFont = { fontFamily: "var(--font-display)" };
 const focusRing =
@@ -22,7 +23,7 @@ const shortDay = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "sh
 /** Whole calendar days from today (local time) to a YYYY-MM-DD date. */
 function daysFromToday(isoDate: string): number {
   const [y, m, d] = isoDate.split("-").map(Number);
-  const now = new Date();
+  const now = appNow();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   return Math.round((new Date(y, m - 1, d).getTime() - today.getTime()) / 86400000);
 }

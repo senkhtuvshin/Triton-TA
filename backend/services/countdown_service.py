@@ -1,21 +1,18 @@
 """
 Midterm Countdown Service.
 
-- Reads the user's syllabus and calendar JSON files to find the next upcoming exam.
+- Reads the user's syllabus and calendar (local files or Supabase) to find the next upcoming exam.
 - Computes days remaining and urgency level.
 - Suggests practice problems by intersecting exam topics with student's weak areas.
 """
 from __future__ import annotations
 from datetime import date
+from services import clock
 from services.user_storage import course_file, read_json
 
 
 def load_syllabus(user_id: str, course_id: str) -> dict:
     return read_json(course_file(user_id, "syllabi", course_id), {"events": []})
-
-
-def load_homework_errors(user_id: str, course_id: str) -> dict:
-    return read_json(course_file(user_id, "homework_errors", course_id), {"errors": []})
 
 
 def _get_urgency(days: int) -> str:
@@ -28,24 +25,25 @@ def _get_urgency(days: int) -> str:
     return "low"
 
 
-def _load_calendar_exams(user_id: str, course_id: str) -> list[dict]:
+def _calendar_exams(user, course_id: str) -> list[dict]:
     """
-    Pull EXAM-type events from the user's local calendar store so manually
-    added events are included in the countdown alongside syllabus events.
+    EXAM events from the caller's calendar (local files or Supabase, whichever
+    the app uses), so manual adds and Canvas imports count. Syllabus events are
+    already included by load_syllabus, so they're skipped here.
     """
-    data = read_json(course_file(user_id, "calendar", course_id), {"events": []})
+    from routers.calendar import user_calendar_events   # imported here: routers.calendar imports this module
     exams = []
-    for ev in data.get("events", []):
-        if ev.get("type") != "EXAM":
+    for ev in user_calendar_events(user, course_id):
+        if ev.get("type") != "EXAM" or ev.get("source") == "syllabus" or ev.get("completed"):
             continue
-        due = ev.get("due_date", "TBD")
+        due = (ev.get("due_date") or "")[:10]
         if not due or due == "TBD":
             continue
-        # Normalise to the shape countdown_service expects
+        title = ev.get("title", "")
         exams.append({
-            "title":             ev["title"],
+            "title":             title,
             "date":              due,
-            "type":              "midterm",      # treated as midterm for urgency purposes
+            "type":              "final" if "final" in title.lower() else "midterm",
             "topics_covered":    [],
             "practice_problems": [],
             "_source":           "calendar",
@@ -53,12 +51,12 @@ def _load_calendar_exams(user_id: str, course_id: str) -> list[dict]:
     return exams
 
 
-def get_next_exam(user_id: str, course_id: str) -> dict | None:
-    syllabus = load_syllabus(user_id, course_id)
-    today    = date.today()
+def get_next_exam(user, course_id: str) -> dict | None:
+    syllabus = load_syllabus(user.id, course_id)
+    today    = clock.today()
 
-    # Merge syllabus events with calendar EXAM entries so manual adds show up
-    all_candidates = list(syllabus.get("events", [])) + _load_calendar_exams(user_id, course_id)
+    # Merge syllabus events with calendar EXAM entries so manual adds and imports show up
+    all_candidates = list(syllabus.get("events", [])) + _calendar_exams(user, course_id)
 
     upcoming = []
     for e in all_candidates:
@@ -88,7 +86,7 @@ def get_next_exam(user_id: str, course_id: str) -> dict | None:
     }
 
 
-def get_suggested_problems(user_id: str, course_id: str) -> list[dict]:
+def get_suggested_problems(user, course_id: str) -> list[dict]:
     """
     Algorithm:
     1. Get topics on the next exam.
@@ -96,16 +94,16 @@ def get_suggested_problems(user_id: str, course_id: str) -> list[dict]:
     3. Intersect error topics with exam topics → 'high' priority problems.
     4. Supplement with general exam problems.
     """
-    exam_info = get_next_exam(user_id, course_id)
+    exam_info = get_next_exam(user, course_id)
     if not exam_info:
         return []
 
+    from routers.homework import load_errors_for_user   # local files or Supabase, like the Progress page
     exam_topics = set(exam_info["topics_covered"])
-    errors_data = load_homework_errors(user_id, course_id)
     weak_topics = {
         e["topic"]
-        for e in errors_data.get("errors", [])
-        if not e.get("resolved", False)
+        for e in load_errors_for_user(user, course_id)
+        if e.get("status", "unresolved") != "mastered"
     }
     priority_topics = weak_topics & exam_topics
 

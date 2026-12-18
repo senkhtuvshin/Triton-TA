@@ -90,6 +90,14 @@ describe("Sun God on the calendar", () => {
     expect(sunGodLine([ev("2026-12-20", { completed: true })], courses, new Date(2026, 11, 15)).text).toMatch(/^Nothing due right now/);
     expect(sunGodLine([], courses).text).toMatch(/^Your calendar is empty/);
   });
+
+  it("skips lectures and office hours, which aren't due", async () => {
+    const { sunGodLine } = await import("./sunGod");
+    const review = ev("2026-12-10", { title: "Midterm review session", type: "LECTURE" });
+    const hours = ev("2026-12-10", { title: "Office hours", type: "OFFICE_HOURS" });
+    const line = sunGodLine([review, hours, ev("2026-12-11")], courses, new Date(2026, 11, 10));
+    expect(line.text).toBe("Heads up: HIUS 146 Take-Home Final Exam is due tomorrow. Don't let it sneak past you.");
+  });
 });
 
 describe("Warren Bear on Progress", () => {

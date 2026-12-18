@@ -16,6 +16,7 @@ import SunGodWatch from "@/components/calendar/SunGodWatch";
 import EventFormModal from "@/components/calendar/EventFormModal";
 import PixelScene from "@/components/brand/PixelScene";
 import { SHORE_SCENE } from "@/components/brand/scenes";
+import { appNow } from "@/lib/today";
 
 // ── Page ─────────────────────────────────────────────────────────────────
 
@@ -111,7 +112,8 @@ export default function CalendarPage() {
 
   // ── Grade weight totals ────────────────────────────────────────────────
 
-  const gradeTotal = events
+  // Weights are a share of one course's grade, so a total only makes sense for one course
+  const gradeTotal = activeCourses.size !== 1 ? 0 : events
     .filter((e) => activeCourses.has(e.course_id) && e.weight > 0)
     .reduce((sum, e) => sum + e.weight, 0);
 
@@ -130,7 +132,7 @@ export default function CalendarPage() {
         <div className="relative flex flex-wrap items-start justify-between gap-4">
           <div>
             <h1 className="text-sm font-bold text-[#182B49]/60">
-              <StackedLetters text={`Calendar, ${termLabel(new Date())}`} />
+              <StackedLetters text={`Calendar, ${termLabel(appNow())}`} />
             </h1>
             <div className="mt-3">
               <SunGodWatch
