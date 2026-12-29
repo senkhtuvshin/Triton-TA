@@ -321,3 +321,116 @@ def delete_documents(user_id: str, course_id: str, file_name: str | None = None)
         return True
     except Exception:
         return False
+
+
+def use_supabase_for(user_id: str) -> bool:
+    """use_supabase() for code that only has the user id (the dev-bypass user always uses local files)."""
+    from types import SimpleNamespace
+    from services.auth import DEV_USER_ID
+    # Goes through use_supabase() so there is exactly one rule for where data lives
+    return use_supabase(SimpleNamespace(id=user_id, is_dev_bypass=user_id == DEV_USER_ID))
+
+
+# ── Courses ──────────────────────────────────────────────────────────────────
+
+def list_courses(user_id: str) -> list[dict] | None:
+    """This user's course list in display order, or None if the query failed."""
+    c = _client()
+    if not c:
+        return None
+    try:
+        res = (c.table("courses").select("course_id, course_code, course_name, position")
+               .eq("user_id", user_id).order("position").execute())
+        return [{"id": r["course_id"], "code": r["course_code"], "name": r.get("course_name") or ""}
+                for r in res.data]
+    except Exception:
+        log.exception("Loading the course list failed")
+        return None
+
+
+def save_courses(user_id: str, courses: list[dict]) -> bool:
+    """
+    Make this user's course list exactly `courses`, in that order. Upserts first
+    and deletes leftovers last, so a failure part-way never loses a course.
+    """
+    c = _client()
+    if not c:
+        return False
+    try:
+        rows = [
+            {"user_id": user_id, "course_id": co["id"], "course_code": co["code"],
+             "course_name": co.get("name", ""), "position": i}
+            for i, co in enumerate(courses)
+        ]
+        if rows:
+            c.table("courses").upsert(rows, on_conflict="user_id,course_id").execute()
+        keep = {co["id"] for co in courses}
+        existing = c.table("courses").select("course_id").eq("user_id", user_id).execute().data
+        for r in existing:
+            if r["course_id"] not in keep:
+                c.table("courses").delete().eq("user_id", user_id).eq("course_id", r["course_id"]).execute()
+        return True
+    except Exception:
+        log.exception("Saving the course list failed")
+        return False
+
+
+# ── Searchable notes (pgvector) ──────────────────────────────────────────────
+
+CHUNK_INSERT_BATCH = 100
+
+
+def replace_chunks(user_id: str, course_id: str, source_file: str, rows: list[dict]) -> bool:
+    """Replace every passage of one uploaded file with `rows` (each has id, text, chunk_index, embedding...)."""
+    c = _client()
+    if not c:
+        return False
+    try:
+        (c.table("document_chunks").delete().eq("user_id", user_id).eq("course_id", course_id)
+         .eq("source_file", source_file).execute())
+        for i in range(0, len(rows), CHUNK_INSERT_BATCH):
+            c.table("document_chunks").insert(rows[i:i + CHUNK_INSERT_BATCH]).execute()
+        return True
+    except Exception:
+        log.exception("Saving note passages failed")
+        return False
+
+
+def match_chunks(user_id: str, course_id: str, embedding: list[float], count: int) -> list[dict] | None:
+    """The user's passages for a course closest to `embedding`, best first; None if the search failed."""
+    c = _client()
+    if not c:
+        return None
+    try:
+        res = c.rpc("match_document_chunks", {
+            "p_user_id": user_id, "p_course_id": course_id, "p_query": embedding, "p_count": count,
+        }).execute()
+        return res.data or []
+    except Exception:
+        log.exception("Searching notes failed")
+        return None
+
+
+def get_chunks(user_id: str, course_id: str, source_file: str | None = None) -> list[dict]:
+    """The user's passages for a course (optionally one file): text, source_file, chunk_index."""
+    c = _client()
+    if not c:
+        return []
+    try:
+        q = (c.table("document_chunks").select("text, source_file, chunk_index")
+             .eq("user_id", user_id).eq("course_id", course_id))
+        if source_file is not None:
+            q = q.eq("source_file", source_file)
+        return q.execute().data
+    except Exception:
+        log.exception("Loading note passages failed")
+        return []
+
+
+def delete_chunks(user_id: str, course_id: str) -> bool:
+    """Delete every passage this user has for a course. Returns True if any were deleted."""
+    c = _client()
+    if not c:
+        return False
+    res = c.table("document_chunks").delete().eq("user_id", user_id).eq("course_id", course_id).execute()
+    return bool(res.data)

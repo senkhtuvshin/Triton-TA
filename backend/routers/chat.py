@@ -360,8 +360,7 @@ async def _event_generator(system: str, messages: list[dict], rag_chunks: list[d
         return
 
     # 5. Stream tokens
-    for chunk in stream_chat(system, messages):
-        text = chunk["message"]["content"]
+    for text in stream_chat(system, messages):
         if text:
             yield f"data: {json.dumps({'type': 'text', 'delta': text})}\n\n"
 

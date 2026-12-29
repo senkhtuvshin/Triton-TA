@@ -9,6 +9,7 @@ GET    /api/homework-errors/{course_id}/briefing               — Daily Triton 
 Every route reads and writes only the verified caller's errors.
 """
 from __future__ import annotations
+import logging
 import uuid
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException
@@ -24,6 +25,8 @@ from models.prompts import get_course_name as _get_course_name
 from services.auth import User, current_user
 from services import supabase_service
 from services.user_storage import course_file, read_json, write_json, validate_course_id
+
+log = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -204,7 +207,9 @@ async def deep_dive(course_id: str, error_id: str, user: User = Depends(current_
             rag_context = rag_context,
         )
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"LLM generation failed: {exc}. Is Ollama running?")
+        # Log the cause; don't show internal error details to the student
+        log.error("Recovery plan generation failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="Couldn't make a recovery plan right now. Please try again in a minute.")
 
     return DeepDiveResponse(
         error_id           = error_id,

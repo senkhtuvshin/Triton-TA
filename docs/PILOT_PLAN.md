@@ -1,0 +1,122 @@
+# Pilot plan: Triton TA with real students
+
+**Goal:** get Triton TA online as an invite-only version for 10–20 UCSD students, mostly through GDG, during Winter 2027. Measure honestly whether it helps them.
+
+**Why:** right now the project shows that I can build things (210 automated tests), but not that it helped anyone. A pilot gives real, checkable numbers on reach, usage and whether people kept using it.
+
+**Timeline:** Winter 2027 starts Mon, Jan 4. Target launch is week 2–3 (Jan 11–22), with check-ins in weeks 2 and 4 after launch.
+
+---
+
+## Where things stand (Dec 29, 2026)
+
+**Ready:**
+- Accounts and per-user privacy (Supabase auth, with tests showing one user can't read or change another's data)
+- Canvas import through the Chrome extension, using Canvas's own assignment data
+- Calendar, Progress, course deletion
+- Winter 2027 dates are in the code (`frontend/lib/quarters.ts`)
+
+**Not ready:**
+
+| Gap | Why it matters |
+|---|---|
+| Runs only on my laptop | Nobody else can reach it |
+| Chat uses a local Llama model through Ollama | It can't serve other people. It needs a hosted model with a spending cap |
+| Notes search needs `sentence-transformers` (PyTorch) | It needs about 1 GB of memory, which doesn't fit free hosting plans |
+| Uploaded notes are stored as files (ChromaDB on disk) | They need permanent storage on the server, or to move into Supabase (pgvector) |
+| Chrome extension only talks to `localhost` | It has to point at the real server and be installable |
+| No usage limits | One person or a bot could run up the AI bill |
+| No "delete my account" | Students need this before trusting the app with their deadlines |
+| No usage counting | Without it, there are no numbers at the end |
+| No privacy note | Students should know what's stored before connecting Canvas |
+
+---
+
+## Phase 1: get it online (about 2 sessions)
+
+- [ ] Website on Vercel (free plan)
+- [ ] Server on a free host (possible because the server now stores nothing itself)
+- [x] Chat can use Claude Haiku (`LLM_PROVIDER=anthropic`). Ollama stays the default for running locally
+- [ ] Hard spending limit: set in the Anthropic Console, plus per-person limits in Phase 2
+- [x] Notes search switched to a lighter library (fastembed), same model and identical results, about 150 MB instead of ~1 GB
+- [x] Course list and searchable notes moved into Supabase (`migrations_v6_hosted_storage.sql`), so the server keeps nothing on disk
+- [ ] Run `migrations_v6_hosted_storage.sql` on the test project, then on the real one
+- [ ] Production settings: `APP_ENV=production`, CORS limited to the real website, dev login off
+- [ ] Extension points at the real server
+
+## Phase 2: make it trustworthy (about 1 session)
+
+- [ ] **Delete my account** button that removes every course, deadline, mistake, note and the login itself
+- [ ] Privacy page in plain words: what's stored, who can see it, how to delete it, and that it's a student project
+- [ ] Per-person usage limits on chat and uploads
+- [ ] Invite code to sign up, so only pilot students get in
+
+## Phase 3: measure it (about 1 session)
+
+Count **events, never content**. No questions, notes, assignment titles or grades go into the stats.
+
+| Event | What's counted |
+|---|---|
+| Signed up | an account was created |
+| Imported deadlines | an import happened, and how many deadlines it added |
+| Asked a question | one count per question (not the question text) |
+| Logged a mistake | one count |
+| Active in a week | the person used the app at least once that week |
+
+- [ ] An events table plus a small script that prints the totals
+- [ ] A 3-question feedback form for 2–3 weeks after launch:
+  1. Did Triton TA help you keep track of deadlines? (1–5)
+  2. Would you keep using it? (yes / maybe / no)
+  3. What's one thing that annoyed you?
+
+### Numbers to report, decided before launch
+
+These go on the resume and in the README **as they turn out, good or bad**:
+
+1. Students who signed up
+2. Students who imported their Canvas deadlines, and the total deadlines imported
+3. Students still active 2 weeks and 4 weeks after launch
+4. Average "did it help" score, and how many people answered
+5. Deadline accuracy: how many imported due dates match Canvas, checked on a sample
+
+If a number is low, it's reported with what was learned and changed. Never round up, and never call week-1 sign-ups "users" later on.
+
+## Phase 4: launch (week 2–3)
+
+- [ ] Publish the extension as an **unlisted** Chrome Web Store listing ($5 one-time developer fee; review takes a few days, so submit early)
+- [ ] 5-minute live demo at a GDG meeting, helping people set up on the spot
+- [ ] Post in the GDG Discord with the invite code and the privacy page link
+- [ ] Check-in 2 weeks after launch: run the stats, send the feedback form
+- [ ] Check-in 4 weeks after launch: run the stats, fix the top complaint
+- [ ] Write the results in `docs/PILOT_RESULTS.md` and update the resume and README
+
+---
+
+## Who does what
+
+**Me (Subedei):**
+- Create the Vercel, server-host and Chrome Web Store developer accounts
+- Get an AI API key and put it in the private settings file myself, never in chat or in git
+- Commit and push each phase
+- Run the GDG announcement and demo
+
+**Claude:**
+- Code changes, tests and deploy settings for each phase
+- Click-by-click setup steps for each account
+- The stats script and the feedback form text
+
+## Cost (one quarter)
+
+| Item | Cost |
+|---|---|
+| Vercel (website) | free |
+| Supabase (accounts, data) | free plan |
+| Server host | free plan (the server stores nothing itself) |
+| Hosted AI model | a few dollars, with a hard cap |
+| Chrome Web Store | $5 once |
+| **Total** | **a few dollars of AI usage, plus $5 once** |
+
+## Where to share it
+
+- **Pilot users:** GDG meetings and Discord, and classmates. Class Discords only with the moderators' OK. r/UCSD only after there's good GDG feedback, and only if its rules allow it.
+- **Recruiters (after the pilot):** a LinkedIn post with a short demo video and the real numbers, plus the repo pinned on GitHub. Optional: r/SideProject or Show HN for developer feedback.

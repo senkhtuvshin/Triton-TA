@@ -11,6 +11,7 @@ completely separate courses, documents and calendars.
 from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from services import supabase_service
 from services.auth import User, current_user
 from services.course_data import CourseDataError, delete_course_data
 from services.user_storage import read_json, user_path, validate_course_id, write_json
@@ -23,10 +24,19 @@ def _courses_file(user_id: str) -> str:
 
 
 def _load_courses(user_id: str) -> list[dict]:
+    if supabase_service.use_supabase_for(user_id):
+        courses = supabase_service.list_courses(user_id)
+        if courses is None:
+            raise HTTPException(status_code=503, detail="Couldn't load your courses right now. Try again.")
+        return courses
     return read_json(_courses_file(user_id), {"courses": []}).get("courses", [])
 
 
 def _save_courses(user_id: str, courses: list[dict]) -> None:
+    if supabase_service.use_supabase_for(user_id):
+        if not supabase_service.save_courses(user_id, courses):
+            raise HTTPException(status_code=503, detail="Couldn't save your courses right now. Try again.")
+        return
     write_json(_courses_file(user_id), {"courses": courses})
 
 

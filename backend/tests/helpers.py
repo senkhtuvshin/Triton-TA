@@ -118,7 +118,7 @@ class LLMRecorder:
 
     def stream_chat(self, system_prompt, messages, max_tokens=None):
         self.system_prompts.append(system_prompt)
-        return iter([{"message": {"content": "stub answer"}}])
+        return iter(["stub answer"])
 
     @property
     def last_prompt(self) -> str:
@@ -141,6 +141,38 @@ class FakeSupabase:
     def table(self, name: str) -> "_FakeQuery":
         return _FakeQuery(self, name)
 
+    def rpc(self, name: str, params: dict) -> "_FakeRpc":
+        return _FakeRpc(self, name, params)
+
+
+class _FakeRpc:
+    """Only match_document_chunks, with the same user/course filter and ordering as the SQL function."""
+
+    def __init__(self, db: FakeSupabase, name: str, params: dict):
+        self.db, self.name, self.params = db, name, params
+
+    def execute(self):
+        assert self.name == "match_document_chunks", self.name
+        p = self.params
+        self.db.log.append(("rpc:" + self.name, "call", [("user_id", p["p_user_id"]), ("course_id", p["p_course_id"])]))
+        if self.db.fail:
+            raise RuntimeError("simulated Supabase outage")
+
+        def cosine(a, b):
+            dot = sum(x * y for x, y in zip(a, b))
+            na = sum(x * x for x in a) ** 0.5 or 1.0
+            nb = sum(y * y for y in b) ** 0.5 or 1.0
+            return dot / (na * nb)
+
+        rows = [r for r in self.db.tables.get("document_chunks", [])
+                if r["user_id"] == p["p_user_id"] and r["course_id"] == p["p_course_id"]]
+        scored = sorted(
+            ({"text": r["text"], "source_file": r["source_file"], "chunk_index": r["chunk_index"],
+              "similarity": cosine(r["embedding"], p["p_query"])} for r in rows),
+            key=lambda r: -r["similarity"],
+        )
+        return SimpleNamespace(data=scored[: p["p_count"]])
+
 
 class _FakeQuery:
     def __init__(self, db: FakeSupabase, table: str):
@@ -157,6 +189,11 @@ class _FakeQuery:
 
     def update(self, updates):
         self.op, self.payload = "update", updates; return self
+
+    def upsert(self, rows, on_conflict=""):
+        self.op, self.payload = "upsert", rows
+        self.conflict_cols = [c.strip() for c in on_conflict.split(",") if c.strip()]
+        return self
 
     def delete(self):
         self.op = "delete"; return self
@@ -178,6 +215,16 @@ class _FakeQuery:
             new = [{"id": str(uuid.uuid4()), **copy.deepcopy(r)} for r in new]
             rows.extend(new)
             data = copy.deepcopy(new)
+        elif self.op == "upsert":
+            new = self.payload if isinstance(self.payload, list) else [self.payload]
+            data = []
+            for r in new:
+                same = [x for x in rows if all(str(x.get(c)) == str(r.get(c)) for c in self.conflict_cols)]
+                if same:
+                    same[0].update(copy.deepcopy(r)); data.append(copy.deepcopy(same[0]))
+                else:
+                    row = {"id": str(uuid.uuid4()), **copy.deepcopy(r)}
+                    rows.append(row); data.append(copy.deepcopy(row))
         elif self.op == "update":
             hit = [r for r in rows if match(r)]
             for r in hit:

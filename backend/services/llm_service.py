@@ -1,17 +1,59 @@
 """
-Ollama LLM service — streaming and non-streaming via local Ollama server.
-Ollama must be running: https://ollama.com
-Recommended model: ollama pull llama3.2
+LLM service: one place that talks to the language model.
+
+Two providers, picked with LLM_PROVIDER:
+
+* "ollama" (default): a local model through Ollama, for running on a laptop.
+  Ollama must be running (https://ollama.com); MODEL_ID picks the model
+  (default llama3.2).
+* "anthropic": Claude through the Anthropic API, for the hosted version.
+  Needs ANTHROPIC_API_KEY; ANTHROPIC_MODEL picks the model (default
+  claude-haiku-5-5).
+
+Everything else in the app calls only stream_chat() and _call(), so it never
+needs to know which provider is in use.
 """
 from __future__ import annotations
+import logging
 import os
 import re
 import json
-import ollama
+from typing import Iterator
+
+log = logging.getLogger(__name__)
+
+# Shown instead of an answer when the hosted model can't respond
+UNAVAILABLE_REPLY = "Sorry, I couldn't answer that right now. Please try again in a minute."
+DECLINED_REPLY = "Sorry, I can't help with that one. Try asking about your course material."
+
+
+def provider() -> str:
+    return os.getenv("LLM_PROVIDER", "ollama").strip().lower() or "ollama"
 
 
 def _model() -> str:
     return os.getenv("MODEL_ID", "llama3.2")
+
+
+def _anthropic_model() -> str:
+    return os.getenv("ANTHROPIC_MODEL", "claude-haiku-5-5")
+
+
+_anthropic_client = None
+
+
+def _anthropic():
+    """The Anthropic client, created on first use. Reads ANTHROPIC_API_KEY from the environment."""
+    global _anthropic_client
+    if _anthropic_client is None:
+        import anthropic
+        _anthropic_client = anthropic.Anthropic()
+    return _anthropic_client
+
+
+# Replies stay short: the TA asks guiding questions, and short answers cap the cost
+CHAT_MAX_TOKENS = 2048
+CALL_MAX_TOKENS = 4096
 
 
 # ── Streaming ──────────────────────────────────────────────────────────────
@@ -20,16 +62,59 @@ def stream_chat(
     system_prompt: str,
     messages: list[dict],
     max_tokens: int | None = None,
-):
-    """Streaming chat for the Socratic TA endpoint."""
+) -> Iterator[str]:
+    """Streaming chat for the Socratic TA endpoint. Yields pieces of the reply as text."""
+    if provider() == "anthropic":
+        yield from _stream_anthropic(system_prompt, messages, max_tokens or CHAT_MAX_TOKENS)
+        return
+    import ollama
     full_messages = [{"role": "system", "content": system_prompt}] + messages
-    return ollama.chat(model=_model(), messages=full_messages, stream=True)
+    for chunk in ollama.chat(model=_model(), messages=full_messages, stream=True):
+        text = chunk["message"]["content"]
+        if text:
+            yield text
+
+
+def _stream_anthropic(system_prompt: str, messages: list[dict], max_tokens: int) -> Iterator[str]:
+    import anthropic
+    sent_any = False
+    try:
+        with _anthropic().messages.stream(
+            model=_anthropic_model(),
+            max_tokens=max_tokens,
+            output_config={"effort": "low"},     # chat replies are short; low effort keeps them fast and cheap
+            system=system_prompt,
+            messages=messages,
+        ) as stream:
+            for text in stream.text_stream:
+                sent_any = True
+                yield text
+            final = stream.get_final_message()
+        if final.stop_reason == "refusal" and not sent_any:
+            yield DECLINED_REPLY
+    except anthropic.APIError as e:
+        # Covers rate limits, overload, a bad key and network errors. The SDK has
+        # already retried the retryable ones, so tell the student instead of crashing.
+        log.error("Anthropic chat request failed: %s", type(e).__name__)
+        yield ("\n\n" if sent_any else "") + UNAVAILABLE_REPLY
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────
 
 def _call(prompt: str) -> str:
-    """Single non-streaming Ollama call, returns raw content string."""
+    """Single non-streaming model call, returns the reply text."""
+    if provider() == "anthropic":
+        response = _anthropic().messages.create(
+            model=_anthropic_model(),
+            max_tokens=CALL_MAX_TOKENS,
+            output_config={"effort": "low"},
+            messages=[{"role": "user", "content": prompt}],
+        )
+        if response.stop_reason == "refusal":
+            return ""
+        return "".join(b.text for b in response.content if b.type == "text").strip()
+
+    import ollama
     response = ollama.chat(
         model=_model(),
         messages=[{"role": "user", "content": prompt}],
@@ -130,7 +215,11 @@ Rules:
 
 GREETING: <your one sentence>"""
 
-    raw = _call(prompt)
+    try:
+        raw = _call(prompt)
+    except Exception as exc:           # the greeting is optional; never fail the page over it
+        log.warning("Briefing generation failed: %s", type(exc).__name__)
+        raw = ""
     greeting = _extract_label(raw, "GREETING")
 
     # Fallback if label not found
