@@ -78,7 +78,7 @@ def as_user(name: str) -> dict[str, str]:
 
 # ── Fakes ───────────────────────────────────────────────────────────────────
 
-EMBED_DIM = 64
+EMBED_DIM = 384   # same size as all-MiniLM-L6-v2, so it fits the real pgvector column
 
 
 def fake_embed_texts(texts: list[str]) -> list[list[float]]:

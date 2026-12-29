@@ -40,7 +40,8 @@
 - [ ] Hard spending limit: set in the Anthropic Console, plus per-person limits in Phase 2
 - [x] Notes search switched to a lighter library (fastembed), same model and identical results, about 150 MB instead of ~1 GB
 - [x] Course list and searchable notes moved into Supabase (`migrations_v6_hosted_storage.sql`), so the server keeps nothing on disk
-- [ ] Run `migrations_v6_hosted_storage.sql` on the test project, then on the real one
+- [x] Run `migrations_v6_hosted_storage.sql` on the test project (Dec 29; 9 live tests pass against it)
+- [ ] Run it on the real project
 - [ ] Production settings: `APP_ENV=production`, CORS limited to the real website, dev login off
 - [ ] Extension points at the real server
 
@@ -91,6 +92,10 @@ If a number is low, it's reported with what was learned and changed. Never round
 - [ ] Write the results in `docs/PILOT_RESULTS.md` and update the resume and README
 
 ---
+
+## Things to watch
+
+- **Supabase free projects pause after about a week with no activity.** A paused project can be resumed with one click for 90 days. During the pilot students keep it active, but check on it after quiet stretches (finals, spring break). If it pauses, the app stops working until it's resumed.
 
 ## Who does what
 
