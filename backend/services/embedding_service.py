@@ -13,6 +13,11 @@ from fastembed import TextEmbedding
 
 MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 
+# Passages embedded at once. fastembed's default (256) pushed a 60-passage PDF to
+# ~500 MB peak; 8 keeps a 200-passage PDF near 340 MB at the same speed, which
+# fits a 512 MB hosting plan with room to spare (measured Dec 2026).
+BATCH_SIZE = 8
+
 _model: TextEmbedding | None = None
 
 
@@ -26,4 +31,4 @@ def get_model() -> TextEmbedding:
 def embed_texts(texts: list[str]) -> list[list[float]]:
     if not texts:
         return []
-    return [vector.tolist() for vector in get_model().embed(texts)]
+    return [vector.tolist() for vector in get_model().embed(texts, batch_size=BATCH_SIZE)]

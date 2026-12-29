@@ -48,15 +48,32 @@ def check_storage_config() -> None:
         return
     if not url:
         raise SupabaseConfigError("SUPABASE_SERVICE_KEY is set but SUPABASE_URL is not.")
+    if _is_public_key(key):
+        raise SupabaseConfigError(
+            "SUPABASE_SERVICE_KEY is the project's publishable (anon) key. The backend needs the "
+            "secret key (Project Settings → API Keys → Secret keys, starts with sb_secret_)."
+        )
     try:
         from supabase import create_client
         create_client(url, key)
     except Exception as exc:
-        hint = ""
-        if key.startswith("sb_secret_"):
-            hint = (" The installed supabase-py client only accepts JWT-format keys; use the project's "
-                    "legacy service_role key (API Keys → Legacy API keys) or upgrade supabase-py.")
-        raise SupabaseConfigError(f"Supabase storage is configured but unusable: {exc}.{hint}") from None
+        raise SupabaseConfigError(f"Supabase storage is configured but unusable: {exc}.") from None
+
+
+def _is_public_key(key: str) -> bool:
+    """True for keys meant for browsers: new-style publishable keys, or a legacy JWT with role "anon"."""
+    if key.startswith("sb_publishable_"):
+        return True
+    if key.count(".") == 2:                       # legacy JWT-format key: read its role claim
+        import base64
+        import json
+        try:
+            payload = key.split(".")[1]
+            claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+            return claims.get("role") == "anon"
+        except Exception:
+            return False
+    return False
 
 
 def is_configured() -> bool:

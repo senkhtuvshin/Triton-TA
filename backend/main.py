@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -25,10 +26,15 @@ app = FastAPI(title="Triton TA API", version="1.0.0")
 _default_origins = "http://localhost:3000,http://localhost:3001"
 cors_origins = os.getenv("CORS_ORIGINS", _default_origins).split(",")
 
+# The Triton TA Chrome extension. Set EXTENSION_ID (from the Chrome Web Store
+# listing) in production so only our extension is allowed, not any extension.
+_extension_id = os.getenv("EXTENSION_ID", "").strip()
+extension_origin = rf"chrome-extension://{re.escape(_extension_id)}" if _extension_id else r"chrome-extension://.*"
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
-    allow_origin_regex=r"chrome-extension://.*",  # the Triton TA Chrome extension
+    allow_origin_regex=extension_origin,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

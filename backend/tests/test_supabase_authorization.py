@@ -138,11 +138,27 @@ def test_topic_counts_are_never_pooled_across_users(client, fake_supabase):
     assert_every_user_query_scoped(fake_supabase, {ALICE, BOB})
 
 
-def test_unusable_service_key_stops_startup_instead_of_falling_back(monkeypatch):
-    """A key the client rejects must not silently switch storage to local files."""
+def test_publishable_key_in_place_of_the_secret_key_stops_startup(monkeypatch):
+    """The public key would start fine but be refused on every query; catch it with a clear message."""
     import pytest
     from services.supabase_service import SupabaseConfigError, check_storage_config
-    monkeypatch.setenv("SUPABASE_SERVICE_KEY", "sb_secret_" + "x" * 30)
-    with pytest.raises(SupabaseConfigError, match="legacy service_role key") as exc:
+    monkeypatch.setenv("SUPABASE_SERVICE_KEY", "sb_publishable_" + "x" * 30)
+    with pytest.raises(SupabaseConfigError, match="publishable") as exc:
         check_storage_config()
     assert "xxxx" not in str(exc.value)          # the key is never echoed
+
+
+def test_legacy_anon_jwt_in_place_of_the_service_key_stops_startup(monkeypatch):
+    import jwt as pyjwt
+    import pytest
+    from services.supabase_service import SupabaseConfigError, check_storage_config
+    anon = pyjwt.encode({"role": "anon", "iss": "supabase"}, "not-the-real-secret-but-long-enough-0123", algorithm="HS256")
+    monkeypatch.setenv("SUPABASE_SERVICE_KEY", anon)
+    with pytest.raises(SupabaseConfigError, match="publishable"):
+        check_storage_config()
+
+
+def test_new_style_secret_keys_are_accepted(monkeypatch):
+    from services.supabase_service import check_storage_config
+    monkeypatch.setenv("SUPABASE_SERVICE_KEY", "sb_secret_" + "x" * 30)
+    check_storage_config()                        # no error

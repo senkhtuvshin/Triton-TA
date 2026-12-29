@@ -35,7 +35,11 @@
 ## Phase 1: get it online (about 2 sessions)
 
 - [ ] Website on Vercel (free plan)
-- [ ] Server on a free host (possible because the server now stores nothing itself)
+- [x] Server setup file (`backend/Dockerfile`) with the search model built in, checked on every push by GitHub
+- [x] Memory: peak about 340 MB for a 200-passage PDF, under the free plan's 512 MB
+- [x] Supabase library upgraded (2.4.6 → 2.33.0) so new-style `sb_secret_` keys work; the server refuses to start if the publishable key is pasted where the secret key goes
+- [ ] New Supabase project `triton-ta-pilot`, with all SQL files run
+- [ ] Server on Render's free plan (sleeps after 15 min idle; about 1 minute to wake up)
 - [x] Chat can use Claude Haiku (`LLM_PROVIDER=anthropic`). Ollama stays the default for running locally
 - [ ] Hard spending limit: set in the Anthropic Console, plus per-person limits in Phase 2
 - [x] Notes search switched to a lighter library (fastembed), same model and identical results, about 150 MB instead of ~1 GB
@@ -51,6 +55,7 @@
 - [ ] Privacy page in plain words: what's stored, who can see it, how to delete it, and that it's a student project
 - [ ] Per-person usage limits on chat and uploads
 - [ ] Invite code to sign up, so only pilot students get in
+- [ ] Sign-up emails: Supabase's built-in email only reaches the project's own team, so either turn off "Confirm email" (the invite code still limits who joins) or connect a free email service
 
 ## Phase 3: measure it (about 1 session)
 
