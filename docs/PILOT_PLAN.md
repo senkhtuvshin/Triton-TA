@@ -34,20 +34,22 @@
 
 ## Phase 1: get it online (about 2 sessions)
 
-- [ ] Website on Vercel (free plan)
 - [x] Server setup file (`backend/Dockerfile`) with the search model built in, checked on every push by GitHub
 - [x] Memory: peak about 340 MB for a 200-passage PDF, under the free plan's 512 MB
 - [x] Supabase library upgraded (2.4.6 → 2.33.0) so new-style `sb_secret_` keys work; the server refuses to start if the publishable key is pasted where the secret key goes
-- [ ] New Supabase project `triton-ta-pilot`, with all SQL files run
-- [ ] Server on Render's free plan (sleeps after 15 min idle; about 1 minute to wake up)
+- [x] New Supabase project `triton-ta-pilot`, with all SQL files run
+- [x] Server on Render's free plan: https://triton-ta-api.onrender.com (sleeps after 15 min idle; about 1 minute to wake up)
+- [x] Website on Vercel: https://triton-ta.vercel.app
+- [x] End-to-end test (Dec 29): sign up, add a course, upload a PDF, chat. The answer was grounded in the PDF and checked against it
 - [x] Chat can use Claude Haiku (`LLM_PROVIDER=anthropic`). Ollama stays the default for running locally
-- [ ] Hard spending limit: set in the Anthropic Console, plus per-person limits in Phase 2
+- [x] Anthropic: $5 credit, no auto-reload, $10/month limit, key expires Apr 1, 2027 (renew around Mar 25)
+- [ ] Per-person limits (Phase 2)
 - [x] Notes search switched to a lighter library (fastembed), same model and identical results, about 150 MB instead of ~1 GB
 - [x] Course list and searchable notes moved into Supabase (`migrations_v6_hosted_storage.sql`), so the server keeps nothing on disk
 - [x] Run `migrations_v6_hosted_storage.sql` on the test project (Dec 29; 9 live tests pass against it)
-- [ ] Run it on the real project
-- [ ] Production settings: `APP_ENV=production`, CORS limited to the real website, dev login off
-- [ ] Extension points at the real server
+- [x] Run it on the pilot project (`triton-ta-pilot`)
+- [x] Production settings: `APP_ENV=production`, CORS limited to the real website, dev login off, no `SUPABASE_JWT_SECRET` needed (ES256 keys)
+- [ ] Extension points at the real server (moved to Phase 2: needs the Chrome Web Store ID too)
 
 ## Phase 2: make it trustworthy (about 1 session)
 
@@ -56,6 +58,8 @@
 - [ ] Per-person usage limits on chat and uploads
 - [ ] Invite code to sign up, so only pilot students get in
 - [ ] Sign-up emails: Supabase's built-in email only reaches the project's own team, so either turn off "Confirm email" (the invite code still limits who joins) or connect a free email service
+
+- [ ] New accounts start with no courses and an "Add your first course" step. Right now every new account gets MATH 20C and CSE 12 pre-added (`DEFAULT_COURSES` in `frontend/lib/types.ts`), left over from when the app was only mine. Found in the first live test, Dec 29
 
 ## Phase 3: measure it (about 1 session)
 
