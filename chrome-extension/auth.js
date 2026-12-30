@@ -18,6 +18,8 @@
  *                             signs in again after a restart. The password is never stored.
  */
 
+import { PILOT } from "./config.js";
+
 const SESSION_KEY = "supabaseSession";
 const REFRESH_MARGIN_SECONDS = 60;
 
@@ -67,9 +69,11 @@ export function validateConfig({ supabaseUrl, supabaseAnonKey } = {}) {
   return { supabaseUrl: url.origin, supabaseAnonKey: key };
 }
 
+/** The project saved under Developer settings, or else the built-in pilot project (config.js). */
 async function loadConfig() {
   const stored = await chrome.storage.local.get(["supabaseUrl", "supabaseAnonKey"]);
-  return validateConfig(stored);
+  const custom = stored.supabaseUrl && stored.supabaseAnonKey;
+  return validateConfig(custom ? stored : { supabaseUrl: PILOT.supabaseUrl, supabaseAnonKey: PILOT.supabaseAnonKey });
 }
 
 // ── Session storage ────────────────────────────────────────────────────────

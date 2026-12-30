@@ -1,7 +1,9 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useAuth } from "@/lib/AuthContext";
 import { isSupabaseConfigured } from "@/lib/supabase";
+import { getSignupConfig } from "@/lib/api";
 import Logo from "@/components/brand/Logo";
 import KingTriton from "@/components/home/KingTriton";
 
@@ -16,9 +18,17 @@ export default function AuthModal() {
   const [tab,      setTab]      = useState<"signin" | "signup">("signin");
   const [email,    setEmail]    = useState("");
   const [password, setPassword] = useState("");
+  const [invite,   setInvite]   = useState("");
   const [error,    setError]    = useState<string | null>(null);
   const [loading,  setLoading]  = useState(false);
-  const [success,  setSuccess]  = useState(false);
+  // What the server says about sign-up. Assume open with no code until it answers
+  // (it may take a minute to wake up); the server still enforces its real rules.
+  const [signupMode, setSignupMode] = useState({ open: true, invite_required: false });
+
+  useEffect(() => {
+    if (tab !== "signup") return;
+    getSignupConfig().then(setSignupMode).catch(() => {/* keep the default; submit will report problems */});
+  }, [tab]);
 
   if (!isSupabaseConfigured) return null;
 
@@ -26,13 +36,12 @@ export default function AuthModal() {
     e.preventDefault();
     setError(null);
     setLoading(true);
-    const err = tab === "signin" ? await signIn(email, password) : await signUp(email, password);
+    const err = tab === "signin" ? await signIn(email, password) : await signUp(email, password, invite);
     setLoading(false);
-    if (err) setError(err);
-    else if (tab === "signup") setSuccess(true);
+    if (err) setError(err);   // on success the auth state changes and this screen closes
   };
 
-  const switchTo = (t: "signin" | "signup") => { setTab(t); setError(null); setSuccess(false); };
+  const switchTo = (t: "signin" | "signup") => { setTab(t); setError(null); };
 
   return (
     <div
@@ -70,46 +79,48 @@ export default function AuthModal() {
           </div>
 
           <div className="p-6">
-            {success ? (
-              <div role="status">
-                <h1 className="text-xl font-bold" style={{ fontFamily: "var(--font-display)" }}>Check your email</h1>
-                <p className="mt-2 text-[#182B49]/75">Confirm your address from the email we sent, then sign in.</p>
-                <button type="button" onClick={() => switchTo("signin")}
-                        className={`mt-5 font-bold text-[#1F4FD1] underline underline-offset-4 ${focusRing}`}>
-                  Back to sign in
-                </button>
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <h1 className="sr-only">{tab === "signin" ? "Sign in to Triton TA" : "Create a Triton TA account"}</h1>
+              <div>
+                <label htmlFor="auth-email" className="mb-1 block text-sm font-bold text-[#182B49]/75">Email</label>
+                <input id="auth-email" type="email" autoComplete="email" value={email} required
+                       onChange={(e) => setEmail(e.target.value)} placeholder="you@ucsd.edu" className={field} />
               </div>
-            ) : (
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <h1 className="sr-only">{tab === "signin" ? "Sign in to Triton TA" : "Create a Triton TA account"}</h1>
+              <div>
+                <label htmlFor="auth-password" className="mb-1 block text-sm font-bold text-[#182B49]/75">Password</label>
+                <input id="auth-password" type="password" value={password} required minLength={tab === "signup" ? 8 : 6}
+                       autoComplete={tab === "signin" ? "current-password" : "new-password"}
+                       onChange={(e) => setPassword(e.target.value)} className={field} />
+                {tab === "signup" && <p className="mt-1 text-sm text-[#182B49]/60">At least 8 characters.</p>}
+              </div>
+              {tab === "signup" && signupMode.invite_required && (
                 <div>
-                  <label htmlFor="auth-email" className="mb-1 block text-sm font-bold text-[#182B49]/75">Email</label>
-                  <input id="auth-email" type="email" autoComplete="email" value={email} required
-                         onChange={(e) => setEmail(e.target.value)} placeholder="you@ucsd.edu" className={field} />
+                  <label htmlFor="auth-invite" className="mb-1 block text-sm font-bold text-[#182B49]/75">Invite code</label>
+                  <input id="auth-invite" type="text" autoComplete="off" value={invite} required
+                         onChange={(e) => setInvite(e.target.value)} className={field} />
                 </div>
-                <div>
-                  <label htmlFor="auth-password" className="mb-1 block text-sm font-bold text-[#182B49]/75">Password</label>
-                  <input id="auth-password" type="password" value={password} required minLength={6}
-                         autoComplete={tab === "signin" ? "current-password" : "new-password"}
-                         onChange={(e) => setPassword(e.target.value)} className={field} />
-                  {tab === "signup" && <p className="mt-1 text-sm text-[#182B49]/60">At least 6 characters.</p>}
-                </div>
+              )}
 
-                {error && <p role="alert" className="text-sm font-bold text-[#C8324F]">{error}</p>}
+              {tab === "signup" && !signupMode.open && (
+                <p role="status" className="text-sm font-bold text-[#C8324F]">Sign-ups are closed right now.</p>
+              )}
+              {error && <p role="alert" className="text-sm font-bold text-[#C8324F]">{error}</p>}
 
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className={`w-full border-2 border-[#182B49] bg-[#1F4FD1] py-2.5 font-bold text-white transition hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#182B49] disabled:cursor-wait disabled:opacity-60 ${focusRing}`}
-                >
-                  {loading ? (tab === "signin" ? "Signing in…" : "Creating account…") : tab === "signin" ? "Sign in" : "Create account"}
-                </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className={`w-full border-2 border-[#182B49] bg-[#1F4FD1] py-2.5 font-bold text-white transition hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#182B49] disabled:cursor-wait disabled:opacity-60 ${focusRing}`}
+              >
+                {loading ? (tab === "signin" ? "Signing in…" : "Creating account…") : tab === "signin" ? "Sign in" : "Create account"}
+              </button>
 
-                <p className="text-sm text-[#182B49]/60">
-                  Your courses, calendar and notes are saved to your account, and only you can see them.
-                </p>
-              </form>
-            )}
+              <p className="text-sm text-[#182B49]/60">
+                Your courses, calendar and notes are saved to your account, and only you can see them.{" "}
+                <Link href="/privacy" target="_blank" className={`font-bold text-[#1F4FD1] underline underline-offset-4 ${focusRing}`}>
+                  How your data is handled
+                </Link>
+              </p>
+            </form>
           </div>
         </div>
       </div>

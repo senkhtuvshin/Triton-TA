@@ -49,17 +49,20 @@
 - [x] Run `migrations_v6_hosted_storage.sql` on the test project (Dec 29; 9 live tests pass against it)
 - [x] Run it on the pilot project (`triton-ta-pilot`)
 - [x] Production settings: `APP_ENV=production`, CORS limited to the real website, dev login off, no `SUPABASE_JWT_SECRET` needed (ES256 keys)
-- [ ] Extension points at the real server (moved to Phase 2: needs the Chrome Web Store ID too)
+- [x] Extension has the pilot built in (students only sign in) and a course dropdown instead of typing course ids
+- [ ] Chrome Web Store listing, then set `EXTENSION_ID` on Render
 
 ## Phase 2: make it trustworthy (about 1 session)
 
-- [ ] **Delete my account** button that removes every course, deadline, mistake, note and the login itself
-- [ ] Privacy page in plain words: what's stored, who can see it, how to delete it, and that it's a student project
-- [ ] Per-person usage limits on chat and uploads
-- [ ] Invite code to sign up, so only pilot students get in
-- [ ] Sign-up emails: Supabase's built-in email only reaches the project's own team, so either turn off "Confirm email" (the invite code still limits who joins) or connect a free email service
+- [x] **Delete my account** (menu → bottom): type DELETE to confirm; removes every course, deadline, mistake, note and the login. Usage counts are kept under a random id
+- [x] Privacy page at `/privacy`, public, linked from sign-up and the menu
+- [x] Daily limits per person (questions 50, uploads 15, recovery plans 20, Smart Ingests 10) and 1,500 questions/day for everyone. All adjustable with settings on Render
+- [x] Sign-up goes through the server: **open to anyone** (any email, Dec 29 decision, to reach as many students as possible), 10 attempts per hour per address. An invite code can be switched on in Render (`SIGNUPS=invite`, `INVITE_CODES`) if spam ever shows up, with no code change
+- [x] Sign-up emails: not needed. The server creates accounts already confirmed
+- [ ] Turn OFF "Allow new users to sign up" in Supabase (test and pilot projects), so every account comes through the server's checks
+- [ ] Forgot-password emails have the same team-only problem. For the pilot, reset a student's password by hand in Supabase (Authentication → Users), or connect a free email service later
 
-- [ ] New accounts start with no courses and an "Add your first course" step. Right now every new account gets MATH 20C and CSE 12 pre-added (`DEFAULT_COURSES` in `frontend/lib/types.ts`), left over from when the app was only mine. Found in the first live test, Dec 29
+- [x] New accounts start with no courses and an "Add your first course" step. Right now every new account gets MATH 20C and CSE 12 pre-added (`DEFAULT_COURSES` in `frontend/lib/types.ts`), left over from when the app was only mine. Found in the first live test, Dec 29
 
 ## Phase 3: measure it (about 1 session)
 
@@ -73,7 +76,8 @@ Count **events, never content**. No questions, notes, assignment titles or grade
 | Logged a mistake | one count |
 | Active in a week | the person used the app at least once that week |
 
-- [ ] An events table plus a small script that prints the totals
+- [x] Events table (`migrations_v7_usage_events.sql`): sign-ups, questions, uploads, imports (with counts), mistakes, recovery plans. No content
+- [ ] A small script that prints the totals, and a "visit" event for weekly active users
 - [ ] A 3-question feedback form for 2–3 weeks after launch:
   1. Did Triton TA help you keep track of deadlines? (1–5)
   2. Would you keep using it? (yes / maybe / no)
@@ -83,13 +87,16 @@ Count **events, never content**. No questions, notes, assignment titles or grade
 
 These go on the resume and in the README **as they turn out, good or bad**:
 
-1. Students who signed up
-2. Students who imported their Canvas deadlines, and the total deadlines imported
-3. Students still active 2 weeks and 4 weeks after launch
-4. Average "did it help" score, and how many people answered
-5. Deadline accuracy: how many imported due dates match Canvas, checked on a sample
+1. Students who signed up, split into UCSD emails and other emails (sign-up is open to any email)
+2. **Active users**: people who imported deadlines, uploaded notes or asked a question
+3. Students who imported their Canvas deadlines, and the total deadlines imported
+4. Students still active 2 weeks and 4 weeks after launch
+5. Average "did it help" score, and how many people answered
+6. Deadline accuracy: how many imported due dates match Canvas, checked on a sample
 
-If a number is low, it's reported with what was learned and changed. Never round up, and never call week-1 sign-ups "users" later on.
+Sign-ups can go on the resume, labeled as sign-ups ("120 students signed up"). Only people who actually used it are called "users". If a number is low, it's reported with what was learned and changed. Never round up.
+
+**Turning sign-ups into users:** at the GDG demo, have everyone sign up and import their Canvas deadlines on the spot. Week 1 is when students load their whole quarter.
 
 ## Phase 4: launch (week 2–3)
 

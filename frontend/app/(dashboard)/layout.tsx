@@ -21,6 +21,7 @@ import MenuTab from "@/components/layout/MenuTab";
 import { display, reading } from "@/lib/fonts";
 import Sidebar from "@/components/layout/Sidebar";
 import AuthModal from "@/components/auth/AuthModal";
+import FirstCourse from "@/components/onboarding/FirstCourse";
 
 function postCourse(id: string, code: string, name: string) {
   registerCourse(id, code, name).catch(() => {/* non-critical — the next sync retries */});
@@ -28,7 +29,7 @@ function postCourse(id: string, code: string, name: string) {
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const [courses,    setCourses]    = useState<Course[]>([]);
-  const [courseId,   setCourseIdState] = useState<string>("math20c");
+  const [courseId,   setCourseIdState] = useState<string>("");
   const { user, loading } = useAuth();
 
   // Whose browser-saved state to use: the signed-in Supabase user, or the
@@ -48,6 +49,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // False until the saved course list / active course are loaded. Pages and the
   // sidebar wait for it so they don't fetch data for the default course first.
   const [hydrated,   setHydrated]   = useState(false);
+  // True once the backend's course list has been checked (or couldn't be), so a
+  // returning student on a new browser doesn't see the first-course screen.
+  const [synced,     setSynced]     = useState(false);
 
   const triggerRefresh = () => setRefreshKey((k) => k + 1);
 
@@ -62,6 +66,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     if (owner === null) {                      // signed out
       setCourses([]);
       setHydrated(false);
+      setSynced(false);
       return;
     }
     let cancelled = false;
@@ -77,8 +82,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         const { courses: merged, toRegister } = reconcileCourses(cached, remote);
         toRegister.forEach((c) => postCourse(c.id, c.code, c.name));
         setCourses(saveCourses(owner, merged));
+        setSynced(true);
       })
-      .catch(() => {/* backend offline — this account's saved list still works */});
+      .catch(() => { if (!cancelled) setSynced(true); /* backend offline — this account's saved list still works */ });
     return () => { cancelled = true; };
   }, [owner]);
 
@@ -205,7 +211,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </>
         )}
         <main className="flex h-full flex-col overflow-hidden">
-          {hydrated && children}
+          {hydrated && (courses.length > 0
+            ? children
+            : synced && !showAuthModal && <FirstCourse onAdd={handleAddCourse} />)}
         </main>
       </div>
       {showAuthModal && <AuthModal />}

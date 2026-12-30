@@ -29,6 +29,7 @@ from services.rag_service import retrieve_context
 from services.llm_service import stream_chat
 from services.auth import User, current_user
 from services import clock
+from services import usage
 
 router = APIRouter()
 
@@ -378,6 +379,8 @@ async def _event_generator(system: str, messages: list[dict], rag_chunks: list[d
 
 @router.post("/chat")
 async def chat_endpoint(request: ChatRequest, user: User = Depends(current_user)):
+    usage.check(user, "question")
+    usage.record(user, "question")
     # Embedding the query and reading storage block, so run them off the event loop
     system, messages, rag_chunks, fixed_reply, basis = await run_in_threadpool(_prepare_chat, request, user)
     return StreamingResponse(

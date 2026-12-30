@@ -102,7 +102,9 @@ export default function ChatPage() {
               m.id === assistantId
                 ? {
                     ...m,
-                    content: "Sorry, I ran into an error. Is the backend running on port 8000?",
+                    content: err.message && !/^API error|fetch/i.test(err.message)
+                      ? err.message
+                      : "Sorry, I couldn't reach the server. If it's been quiet for a while it may be waking up, so try again in a minute.",
                     streaming: false,
                   }
                 : m

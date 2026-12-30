@@ -62,7 +62,7 @@ export default function Sidebar({
         />
       </div>
 
-      <CountdownWidget courseId={courseId} onProblemClick={onProblemClick} />
+      {courseId && <CountdownWidget courseId={courseId} onProblemClick={onProblemClick} />}
 
       <div className="mt-auto border-t-2 border-[#182B49] px-4 py-3">
         <UserMenu />

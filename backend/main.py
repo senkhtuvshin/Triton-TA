@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 load_dotenv(os.getenv("TRITON_ENV_FILE") or None)
 logging.basicConfig(level=logging.INFO)
 
-from routers import chat, documents, syllabus, homework, trends, calendar, courses
+from routers import account, chat, documents, syllabus, homework, trends, calendar, courses
 from services.auth import check_auth_config
 from services.supabase_service import check_storage_config
 
@@ -47,6 +47,7 @@ app.include_router(homework.router,  prefix="/api")
 app.include_router(trends.router,    prefix="/api")
 app.include_router(calendar.router,  prefix="/api")
 app.include_router(courses.router,   prefix="/api")
+app.include_router(account.router,   prefix="/api")
 
 
 @app.get("/health")

@@ -137,12 +137,36 @@ class FakeSupabase:
         self.tables: dict[str, list[dict]] = {}
         self.log: list[tuple[str, str, list[tuple[str, str]]]] = []
         self.fail = False
+        self.auth = SimpleNamespace(admin=_FakeAuthAdmin(self))
 
     def table(self, name: str) -> "_FakeQuery":
         return _FakeQuery(self, name)
 
     def rpc(self, name: str, params: dict) -> "_FakeRpc":
         return _FakeRpc(self, name, params)
+
+
+class _FakeAuthAdmin:
+    """Supabase Auth's admin API: just enough to create and delete logins."""
+
+    def __init__(self, db: "FakeSupabase"):
+        self.db = db
+        self.users: dict[str, dict] = {}          # id -> {"email", "password", "email_confirm"}
+
+    def create_user(self, attrs: dict):
+        from supabase_auth.errors import AuthApiError
+        if self.db.fail:
+            raise AuthApiError("simulated outage", 500, "unexpected_failure")
+        if any(u["email"] == attrs["email"] for u in self.users.values()):
+            raise AuthApiError("A user with this email address has already been registered", 422, "email_exists")
+        uid = str(uuid.uuid4())
+        self.users[uid] = dict(attrs)
+        return SimpleNamespace(user=SimpleNamespace(id=uid, email=attrs["email"]))
+
+    def delete_user(self, uid: str, should_soft_delete: bool = False):
+        if self.db.fail:
+            raise RuntimeError("simulated outage")
+        self.users.pop(uid, None)
 
 
 class _FakeRpc:
@@ -178,11 +202,19 @@ class _FakeQuery:
     def __init__(self, db: FakeSupabase, table: str):
         self.db, self.table, self.op = db, table, "select"
         self.filters: list[tuple[str, str]] = []
+        self.ranges: list[tuple[str, str]] = []      # (column, minimum) from gte()
         self.payload = None
         self.order_by = None
+        self.count_mode = None
 
-    def select(self, *_):
-        self.op = "select"; return self
+    def select(self, *_cols, count=None):
+        self.op, self.count_mode = "select", count; return self
+
+    def gte(self, column, value):
+        self.ranges.append((column, str(value))); return self
+
+    def limit(self, _n):
+        return self                                   # counts below use every match, like count="exact"
 
     def insert(self, rows):
         self.op, self.payload = "insert", rows; return self
@@ -209,7 +241,8 @@ class _FakeQuery:
         if self.db.fail:
             raise RuntimeError("simulated Supabase outage")
         rows = self.db.tables.setdefault(self.table, [])
-        match = lambda r: all(str(r.get(c)) == v for c, v in self.filters)  # noqa: E731
+        match = lambda r: (all(str(r.get(c)) == v for c, v in self.filters)  # noqa: E731
+                           and all(str(r.get(c, "")) >= v for c, v in self.ranges))
         if self.op == "insert":
             new = self.payload if isinstance(self.payload, list) else [self.payload]
             new = [{"id": str(uuid.uuid4()), **copy.deepcopy(r)} for r in new]
@@ -238,7 +271,7 @@ class _FakeQuery:
             if self.order_by:
                 col, desc = self.order_by
                 data.sort(key=lambda r: str(r.get(col, "")), reverse=desc)
-        return SimpleNamespace(data=data)
+        return SimpleNamespace(data=data, count=len(data) if self.count_mode else None)
 
 
 # ── Request helpers ─────────────────────────────────────────────────────────

@@ -246,6 +246,7 @@ Use a separate, throwaway Supabase project. The live tests won't run unless the 
    4. `migrations_v4_table_privileges.sql`
    5. `migrations_v5_assignment_external_ids.sql` (Canvas assignment ids and exact due times)
    6. `migrations_v6_hosted_storage.sql` (course list and searchable notes in Supabase, so the server keeps nothing on disk)
+   7. `migrations_v7_usage_events.sql` (usage counts for daily limits and pilot numbers; never content)
 
    Newer Supabase projects don't grant table access automatically, so without v4 the backend gets "permission denied".
 3. **Create two test accounts.** Go to Authentication → Users → Add user, and create e.g. `alice@example.test` and `bob@example.test`. Tick "Auto confirm user" and give each a password you don't use anywhere else.

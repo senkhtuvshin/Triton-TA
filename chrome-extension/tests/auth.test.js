@@ -176,3 +176,32 @@ describe("isFromPopup", () => {
     assert.equal(auth.isFromPopup(undefined, runtime), false);
   });
 });
+
+// ── Built-in pilot settings (config.js) ────────────────────────────────────
+
+describe("built-in pilot project", () => {
+  it("is used when nothing is set up, so students only need to sign in", async () => {
+    const { PILOT } = await import("../config.js");
+    delete chrome.storage.local.data.supabaseUrl;
+    delete chrome.storage.local.data.supabaseAnonKey;
+    responder = () => json(200, tokenResponse(1));
+
+    assert.equal((await auth.authState()).configured, true);
+    await auth.signIn("alice@example.com", "pw");
+    assert.ok(calls[0].url.startsWith(`${PILOT.supabaseUrl}/auth/v1/token`), calls[0].url);
+    assert.equal(calls[0].options.headers.apikey, PILOT.supabaseAnonKey);
+  });
+
+  it("is overridden by a project saved under Developer settings", async () => {
+    responder = () => json(200, tokenResponse(1));
+    await auth.signIn("alice@example.com", "pw");
+    assert.ok(calls[0].url.startsWith(`${SUPABASE}/auth/v1/token`), calls[0].url);
+  });
+
+  it("only ever contains public values: https addresses and a publishable key", async () => {
+    const { PILOT } = await import("../config.js");
+    assert.deepEqual(auth.validateConfig(PILOT), { supabaseUrl: PILOT.supabaseUrl, supabaseAnonKey: PILOT.supabaseAnonKey });
+    assert.ok(PILOT.supabaseAnonKey.startsWith("sb_publishable_"));
+    assert.ok(PILOT.apiBase.startsWith("https://"));
+  });
+});

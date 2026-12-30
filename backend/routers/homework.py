@@ -25,6 +25,7 @@ from models.prompts import get_course_name as _get_course_name
 from services.auth import User, current_user
 from services import supabase_service
 from services.user_storage import course_file, read_json, write_json, validate_course_id
+from services import usage
 
 log = logging.getLogger(__name__)
 
@@ -157,6 +158,7 @@ async def log_error(course_id: str, error: HomeworkErrorCreate, user: User = Dep
         row = supabase_service.add_error(user.id, course_id, error.model_dump())
         if not row:
             raise HTTPException(status_code=503, detail="Error storage is unavailable.")
+        usage.record(user, "mistake_logged")
         return HomeworkError(**_hydrate(row))
 
     data = _load_errors(user.id, course_id)
@@ -188,6 +190,7 @@ async def update_status(
 
 @router.post("/homework-errors/{course_id}/{error_id}/deep-dive", response_model=DeepDiveResponse)
 async def deep_dive(course_id: str, error_id: str, user: User = Depends(current_user)):
+    usage.check(user, "recovery_plan")
     errors  = load_errors_for_user(user, course_id)
     target  = next((e for e in errors if e.get("id") == error_id), None)
     if not target:
@@ -210,6 +213,7 @@ async def deep_dive(course_id: str, error_id: str, user: User = Depends(current_
         # Log the cause; don't show internal error details to the student
         log.error("Recovery plan generation failed: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="Couldn't make a recovery plan right now. Please try again in a minute.")
+    usage.record(user, "recovery_plan")
 
     return DeepDiveResponse(
         error_id           = error_id,

@@ -451,3 +451,93 @@ def delete_chunks(user_id: str, course_id: str) -> bool:
         return False
     res = c.table("document_chunks").delete().eq("user_id", user_id).eq("course_id", course_id).execute()
     return bool(res.data)
+
+
+# ── Usage events (no content: who, what kind, when) ──────────────────────────
+
+def add_event(user_id: str, kind: str, amount: int, created_at: str) -> bool:
+    c = _client()
+    if not c:
+        return False
+    try:
+        c.table("usage_events").insert(
+            {"user_id": user_id, "kind": kind, "amount": amount, "created_at": created_at}
+        ).execute()
+        return True
+    except Exception:
+        log.exception("Recording a usage event failed")
+        return False
+
+
+def count_events(kind: str, since: str, user_id: str | None = None) -> int | None:
+    """How many `kind` events since `since` (ISO time), for one user or everyone. None if the query failed."""
+    c = _client()
+    if not c:
+        return None
+    try:
+        q = c.table("usage_events").select("id", count="exact").eq("kind", kind).gte("created_at", since)
+        if user_id is not None:
+            q = q.eq("user_id", user_id)
+        res = q.limit(1).execute()
+        return res.count or 0
+    except Exception:
+        log.exception("Counting usage events failed")
+        return None
+
+
+# ── Accounts (Supabase Auth admin API, service key) ──────────────────────────
+
+class SignupError(RuntimeError):
+    """A sign-up the student can fix (email taken, password too weak, bad email)."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def create_login(email: str, password: str) -> str:
+    """
+    Create an already-confirmed login and return its user id. Confirming here is
+    what lets sign-up work without Supabase sending an email (its built-in email
+    only reaches the project's own team). Raises SignupError for problems the
+    student can fix, RuntimeError for anything else.
+    """
+    c = _client()
+    if not c:
+        raise RuntimeError("Supabase isn't configured.")
+    from supabase_auth.errors import AuthApiError
+    try:
+        res = c.auth.admin.create_user({"email": email, "password": password, "email_confirm": True})
+        return res.user.id
+    except AuthApiError as exc:
+        code = getattr(exc, "code", None) or ""
+        if code in ("email_exists", "user_already_exists", "weak_password", "email_address_invalid"):
+            raise SignupError(code) from None
+        log.error("Creating a login failed: %s", code or type(exc).__name__)
+        raise RuntimeError("Creating the account failed.") from None
+
+
+# Every table with a user_id column. Deleting an account clears all of them.
+USER_TABLES = ("assignments", "homework_errors", "documents_registry", "document_chunks", "courses")
+
+
+def delete_account(user_id: str) -> bool:
+    """
+    Delete everything this user saved, keep their usage counts under a random id
+    that can't be linked back to them, then delete the login itself. Data goes
+    first and the login last, so a failure part-way can be retried while signed in.
+    Returns False if any step failed.
+    """
+    import uuid as _uuid
+    c = _client()
+    if not c:
+        return False
+    try:
+        for table in USER_TABLES:
+            c.table(table).delete().eq("user_id", user_id).execute()
+        c.table("usage_events").update({"user_id": f"deleted-{_uuid.uuid4()}"}).eq("user_id", user_id).execute()
+        c.auth.admin.delete_user(user_id)
+        return True
+    except Exception:
+        log.exception("Deleting an account failed")
+        return False

@@ -2,13 +2,14 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { User, Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
+import { signupWithInvite } from "@/lib/api";
 
 interface AuthState {
   user: User | null;
   session: Session | null;
   loading: boolean;
   signIn:  (email: string, password: string) => Promise<string | null>;
-  signUp:  (email: string, password: string) => Promise<string | null>;
+  signUp:  (email: string, password: string, inviteCode: string) => Promise<string | null>;
   signOut: () => Promise<void>;
 }
 
@@ -45,10 +46,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return error?.message ?? null;
   };
 
-  const signUp = async (email: string, password: string): Promise<string | null> => {
+  // Sign-up goes through our server, which checks the pilot invite code and
+  // creates the account already confirmed (no email step), then we sign in.
+  const signUp = async (email: string, password: string, inviteCode: string): Promise<string | null> => {
     if (!supabase) return null;
-    const { error } = await supabase.auth.signUp({ email, password });
-    return error?.message ?? null;
+    try {
+      await signupWithInvite(email, password, inviteCode);
+    } catch (err) {
+      return err instanceof Error ? err.message : "Sign-up failed. Try again.";
+    }
+    return signIn(email, password);
   };
 
   const signOut = async () => {
