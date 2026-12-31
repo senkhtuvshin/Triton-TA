@@ -20,9 +20,9 @@ interface CourseContextValue {
 }
 
 export const CourseContext = createContext<CourseContextValue>({
-  courseId:       "math20c",
+  courseId:       "",
   courses:        DEFAULT_COURSES,
-  currentCourse:  DEFAULT_COURSES[0],
+  currentCourse:  undefined,
   refreshKey:     0,
   triggerRefresh: () => {},
 });

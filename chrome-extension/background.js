@@ -6,8 +6,9 @@
  * these messages; content scripts running in Canvas pages are refused.
  */
 import { authState, authorizedFetch, isFromPopup, signIn, signOut } from "./auth.js";
+import { PILOT } from "./config.js";
 
-const DEFAULT_API = "http://localhost:8000";
+const DEFAULT_API = PILOT.apiBase;
 
 const handlers = {
   GET_AUTH_STATE: () => authState(),
@@ -16,6 +17,7 @@ const handlers = {
   SEND_TO_AGENT:  (payload) => handleSendToAgent(payload),
   IMPORT_CANVAS:  (payload) => handleImportCanvas(payload),
   FETCH_PDF:      (payload) => handleFetchPdf(payload),
+  LIST_COURSES:   (payload) => handleListCourses(payload),
 };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -50,6 +52,18 @@ async function handleSendToAgent({ text, courseId, source, googleDocId, apiBase 
     throw new Error(typeof detail.detail === "string" ? detail.detail : `HTTP ${res.status}`);
   }
   return res.json();
+}
+
+// ── The signed-in user's Triton TA courses, for the course picker ─────
+
+async function handleListCourses({ apiBase }) {
+  const base = (apiBase || DEFAULT_API).replace(/\/+$/, "");
+  const res = await authorizedFetch(`${base}/api/courses`);
+  if (!res.ok) {
+    const detail = await res.json().catch(() => ({ detail: "Unknown error" }));
+    throw new Error(typeof detail.detail === "string" ? detail.detail : `HTTP ${res.status}`);
+  }
+  return (await res.json()).courses || [];
 }
 
 // ── Structured Canvas assignment import ───────────────────────────────

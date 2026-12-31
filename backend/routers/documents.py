@@ -20,6 +20,7 @@ from services.rag_service import replace_document
 from services.llm_service import extract_syllabus_metadata
 from services import supabase_service
 from services.user_storage import load_registry, save_registry, validate_course_id
+from services import usage
 
 router = APIRouter()
 
@@ -102,6 +103,7 @@ async def upload_pdf(
     user: User = Depends(current_user),
 ):
     validate_course_id(course_id)
+    usage.check(user, "upload")
     file_name = os.path.basename(file.filename or "")
     if not file_name.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are accepted.")
@@ -134,6 +136,7 @@ async def upload_pdf(
         "chunks_indexed": n_indexed,
         "uploaded_at":    datetime.now(timezone.utc).isoformat(),
     })
+    usage.record(user, "upload")
 
     return UploadResponseExtended(
         status           = "success",

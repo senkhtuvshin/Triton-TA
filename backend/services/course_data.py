@@ -23,7 +23,13 @@ def delete_course_data(user, course_id: str) -> dict:
     (search index and document list) for a course. Doesn't touch the course
     list. Raises CourseDataError if the database delete fails. Safe to repeat.
     """
+    index_removed = None
     if supabase_service.use_supabase(user):
+        # Notes go first: if anything fails, the document list still shows them, so a retry finds them
+        try:
+            index_removed = supabase_service.delete_chunks(user.id, course_id)
+        except Exception:
+            raise CourseDataError(course_id) from None
         if not supabase_service.delete_course_rows(user.id, course_id):
             raise CourseDataError(course_id)
 
@@ -32,6 +38,7 @@ def delete_course_data(user, course_id: str) -> dict:
         for kind in COURSE_FILE_KINDS
         if remove_file(course_file(user.id, kind, course_id))
     ]
-    index_removed = delete_course_index(user.id, course_id)
+    if index_removed is None:
+        index_removed = delete_course_index(user.id, course_id)
     save_registry(user.id, [d for d in load_registry(user.id) if d["course_id"] != course_id])
     return {"files_removed": files_removed, "documents_removed": index_removed}

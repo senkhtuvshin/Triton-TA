@@ -130,6 +130,7 @@ def cleanup(live):
     if live.service_key.count(".") == 2:          # legacy JWT keys also go in Authorization
         admin["Authorization"] = f"Bearer {live.service_key}"
     for table, column in [("homework_errors", "topic"), ("assignments", "title"),
-                          ("documents_registry", "file_name")]:
+                          ("documents_registry", "file_name"), ("document_chunks", "source_file"),
+                          ("courses", "course_code")]:
         httpx.delete(f"{live.url}/rest/v1/{table}", headers=admin,
                      params={column: f"like.*{live.run_tag}*"}, timeout=15)

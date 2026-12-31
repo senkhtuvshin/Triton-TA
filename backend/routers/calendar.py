@@ -26,6 +26,7 @@ from services.auth import User, current_user
 from services import supabase_service
 from services import canvas_import
 from services.user_storage import course_file, read_json, write_json, user_path, validate_course_id
+from services import usage
 
 router = APIRouter()
 
@@ -260,6 +261,7 @@ async def ingest_text(body: IngestRequest, user: User = Depends(current_user)):
     Runs the event extraction LLM pipeline and saves results.
     """
     validate_course_id(body.course_id)
+    usage.check(user, "ingest")
     text = body.text
 
     # Google Doc Bridge — fetch export if doc_id provided
@@ -270,7 +272,9 @@ async def ingest_text(body: IngestRequest, user: User = Depends(current_user)):
         raise HTTPException(status_code=400, detail="No text to process.")
 
     # Blocking LLM work runs in a thread so other requests aren't frozen meanwhile
-    return await run_in_threadpool(ingest_events_from_text, text, body.course_id, body.source, user)
+    result = await run_in_threadpool(ingest_events_from_text, text, body.course_id, body.source, user)
+    usage.record(user, "ingest")
+    return result
 
 
 @router.post("/calendar/import/canvas")
@@ -294,6 +298,7 @@ async def import_canvas_assignments(body: CanvasImportRequest, user: User = Depe
             raise HTTPException(status_code=503, detail="Calendar storage is unavailable.")
     else:
         result = _upsert_local(user.id, body.course_id, records)
+    usage.record(user, "canvas_import", amount=len(records))
     return {"status": "success", "skipped_no_due_date": skipped, **result}
 
 
@@ -330,11 +335,14 @@ async def rescan_course_materials(course_id: str, user: User = Depends(current_u
     (e.g. a syllabus uploaded while extraction was failing) without re-uploading.
     """
     validate_course_id(course_id)
+    usage.check(user, "ingest")
     from services.rag_service import get_course_text
     text = get_course_text(user.id, course_id)
     if not text.strip():
         raise HTTPException(status_code=404, detail="No indexed documents for this course.")
-    return await run_in_threadpool(ingest_events_from_text, text, course_id, "syllabus", user)
+    result = await run_in_threadpool(ingest_events_from_text, text, course_id, "syllabus", user)
+    usage.record(user, "ingest")
+    return result
 
 
 @router.post("/calendar/events/{course_id}")

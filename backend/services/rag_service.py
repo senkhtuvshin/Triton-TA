@@ -1,5 +1,12 @@
 """
-RAG service: ChromaDB ingestion and semantic retrieval.
+RAG service: ingestion and semantic retrieval of uploaded notes.
+
+Storage
+-------
+* With Supabase configured (the hosted version), passages and their
+  embeddings live in the document_chunks table (pgvector), so the server
+  keeps nothing on disk. See supabase/migrations_v6_hosted_storage.sql.
+* Otherwise (and always for the local-dev user) they live in ChromaDB on disk.
 
 Isolation model
 ---------------
@@ -17,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import os
 import chromadb
+from services import supabase_service
 from services.embedding_service import embed_texts
 
 _client: chromadb.PersistentClient | None = None
@@ -55,14 +63,26 @@ def replace_document(user_id: str, course_id: str, document_id: str, source_file
     by this user in this course - including chunks a shorter new version no
     longer has.
     """
+    texts = [c["text"] for c in chunks]
+    if chunks and embeddings is None:
+        embeddings = embed_texts(texts)
+
+    if supabase_service.use_supabase_for(user_id):
+        rows = [
+            {"id": f"{document_id}_{c['metadata']['chunk_index']}", "user_id": user_id,
+             "course_id": course_id, "document_id": document_id, "source_file": source_file,
+             "chunk_index": c["metadata"]["chunk_index"], "text": c["text"], "embedding": e}
+            for c, e in zip(chunks, embeddings or [])
+        ]
+        if not supabase_service.replace_chunks(user_id, course_id, source_file, rows):
+            raise RuntimeError("Saving the notes to the database failed.")
+        return len(rows)
+
     collection = _get_collection(user_id, course_id)
     collection.delete(where=_owned(user_id, source_file=source_file))
     if not chunks:
         return 0
 
-    texts = [c["text"] for c in chunks]
-    if embeddings is None:
-        embeddings = embed_texts(texts)
     metadatas = [
         {**c["metadata"], "user_id": user_id, "course_id": course_id,
          "document_id": document_id, "source_file": source_file}
@@ -77,7 +97,22 @@ def replace_document(user_id: str, course_id: str, document_id: str, source_file
     return len(chunks)
 
 
+# all-MiniLM question→passage matches typically land at 0.55–0.75 cosine
+# distance, so 0.8 keeps relevant passages. The best hit is always kept: the
+# search is already scoped to this user's course, and grounding the TA in
+# *something* from their notes beats letting it invent details.
+MAX_DISTANCE = 0.8
+
+
 def retrieve_context(user_id: str, course_id: str, query: str, top_k: int = 4) -> list[dict]:
+    if supabase_service.use_supabase_for(user_id):
+        hits = supabase_service.match_chunks(user_id, course_id, embed_texts([query])[0], top_k) or []
+        return [
+            {"text": h["text"], "source": h.get("source_file") or "unknown", "score": round(h["similarity"], 3)}
+            for i, h in enumerate(hits)
+            if (1 - h["similarity"]) < MAX_DISTANCE or i == 0
+        ]
+
     collection = _get_collection(user_id, course_id)
     count = collection.count()
     if count == 0:
@@ -97,11 +132,7 @@ def retrieve_context(user_id: str, course_id: str, query: str, top_k: int = 4) -
         results["metadatas"][0],
         results["distances"][0],
     )):
-        # all-MiniLM question→passage matches typically land at 0.55–0.75 cosine
-        # distance, so 0.8 keeps relevant chunks. The best hit is always kept:
-        # the collection is already scoped to this user's course, and grounding
-        # the TA in *something* from the syllabus beats letting it invent details.
-        if dist < 0.8 or i == 0:
+        if dist < MAX_DISTANCE or i == 0:
             filtered.append({
                 "text": doc,
                 "source": meta.get("source_file", "unknown"),
@@ -112,6 +143,10 @@ def retrieve_context(user_id: str, course_id: str, query: str, top_k: int = 4) -
 
 
 def _get_owned(user_id: str, course_id: str, **extra) -> tuple[list[dict], list[str]]:
+    if supabase_service.use_supabase_for(user_id):
+        rows = supabase_service.get_chunks(user_id, course_id, extra.get("source_file"))
+        return ([{"source_file": r["source_file"], "chunk_index": r["chunk_index"]} for r in rows],
+                [r["text"] for r in rows])
     collection = _get_collection(user_id, course_id)
     if collection.count() == 0:
         return [], []
@@ -147,6 +182,8 @@ def get_document_chunks(user_id: str, course_id: str, source_file: str) -> list[
 
 def delete_course_index(user_id: str, course_id: str) -> bool:
     """Drop this user's whole index for a course. Returns False if there was none."""
+    if supabase_service.use_supabase_for(user_id):
+        return supabase_service.delete_chunks(user_id, course_id)
     try:
         _get_client().delete_collection(collection_name(user_id, course_id))
         return True

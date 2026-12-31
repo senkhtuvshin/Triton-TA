@@ -10,11 +10,12 @@ export interface Course {
   name: string;     // subtitle e.g. "Multivariable Calculus"
 }
 
-/** Initial seed courses — shown on first visit, deleteable like any other course. */
-export const DEFAULT_COURSES: Course[] = [
-  { id: "math20c", code: "MATH 20C", name: "Multivariable Calculus" },
-  { id: "cse12",   code: "CSE 12",   name: "Data Structures" },
-];
+/**
+ * Courses a brand-new account starts with: none. New students add their own
+ * first course (see components/onboarding/FirstCourse.tsx). Until the pilot,
+ * every account was given MATH 20C and CSE 12, which were only ever mine.
+ */
+export const DEFAULT_COURSES: Course[] = [];
 
 export interface ConversationMessage {
   role: "user" | "assistant";

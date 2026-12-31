@@ -32,8 +32,8 @@ flowchart LR
   SBAUTH["Supabase Auth<br/>(JWKS / tokens)"]
   PG["Supabase Postgres<br/>assignments, homework_errors,<br/>documents_registry"]
   LOCAL["Local per-user JSON<br/>data/users/&lt;user-id&gt;/"]
-  CHROMA["ChromaDB + sentence-transformers<br/>one collection per (user, course)"]
-  OLLAMA["Ollama llama3.2"]
+  CHROMA["ChromaDB + fastembed<br/>one collection per (user, course)"]
+  OLLAMA["Ollama llama3.2 (local)<br/>or Claude Haiku (hosted)"]
 
   FE -- "Bearer access token" --> AUTH
   EXT -- "Bearer access token" --> AUTH
@@ -59,9 +59,9 @@ flowchart LR
 |---|---|
 | Frontend | Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS |
 | Backend | Python 3.10+, FastAPI, Server-Sent Events for streaming chat |
-| LLM | [Ollama](https://ollama.com) running `llama3.2` locally (set with `MODEL_ID`) |
+| LLM | [Ollama](https://ollama.com) running `llama3.2` locally (default; `MODEL_ID`), or Claude Haiku through the Anthropic API with `LLM_PROVIDER=anthropic` (`ANTHROPIC_API_KEY`, optional `ANTHROPIC_MODEL`) |
 | Retrieval | ChromaDB (persistent, on disk), one collection per user and course, cosine similarity |
-| Embeddings | `all-MiniLM-L6-v2` via sentence-transformers, run locally |
+| Embeddings | `all-MiniLM-L6-v2` via fastembed (ONNX), run on the server |
 | PDF parsing | pypdf + LangChain's `RecursiveCharacterTextSplitter` (800 characters, 150 overlap) |
 | App data | Per-user JSON files in `backend/data/users/` by default; Supabase Postgres when a service key is configured |
 | Auth | Supabase email/password sign-in; the backend verifies access tokens (ES256/RS256 via the project's JWKS, or legacy HS256) with PyJWT |
@@ -245,6 +245,8 @@ Use a separate, throwaway Supabase project. The live tests won't run unless the 
    3. `migrations_v3_drop_trending_view.sql`
    4. `migrations_v4_table_privileges.sql`
    5. `migrations_v5_assignment_external_ids.sql` (Canvas assignment ids and exact due times)
+   6. `migrations_v6_hosted_storage.sql` (course list and searchable notes in Supabase, so the server keeps nothing on disk)
+   7. `migrations_v7_usage_events.sql` (usage counts for daily limits and pilot numbers; never content)
 
    Newer Supabase projects don't grant table access automatically, so without v4 the backend gets "permission denied".
 3. **Create two test accounts.** Go to Authentication → Users → Add user, and create e.g. `alice@example.test` and `bob@example.test`. Tick "Auto confirm user" and give each a password you don't use anywhere else.
@@ -336,9 +338,9 @@ The script:
 │   │   ├── auth.py                # Access-token verification, dev bypass
 │   │   ├── user_storage.py        # Per-user local file layout
 │   │   ├── canvas_import.py       # Canvas assignments → calendar events
-│   │   ├── llm_service.py         # Ollama calls and date/event extraction
+│   │   ├── llm_service.py         # model calls (Ollama or Claude) and date/event extraction
 │   │   ├── rag_service.py         # ChromaDB indexing and retrieval
-│   │   ├── embedding_service.py   # sentence-transformers model
+│   │   ├── embedding_service.py   # embedding model (fastembed)
 │   │   ├── pdf_service.py         # PDF parsing and chunking
 │   │   ├── countdown_service.py   # Next-exam countdown
 │   │   └── supabase_service.py    # Optional Supabase storage (service role, user-scoped)
@@ -371,7 +373,7 @@ The script:
 - **Live tests are manual.** They need a Supabase test project and credentials, so CI skips them.
 - **The course list is always local.** In Supabase mode, only calendar events, homework mistakes and the document registry are stored in Postgres.
 - **The extension only works with `*.supabase.co` projects** unless you add your auth domain to `host_permissions`.
-- **Requires a local LLM.** Chat and extraction need Ollama running; there is no hosted-model option.
+- **Needs a model.** Chat and extraction need either Ollama running locally or an Anthropic API key (`LLM_PROVIDER=anthropic`).
 - **Small local model.** Apart from the fixed "no materials" reply, honesty depends on llama3.2 following the prompt. The tests stub the model, and the live checks covered only a handful of questions.
 - **Retrieval always keeps its single best match,** even a weak one, so a vague question can cite a barely related note.
 - **Quarter dates are hard-coded** in `frontend/lib/quarters.ts` (Fall 2026, Winter 2027) and should be checked against the Registrar's calendar.

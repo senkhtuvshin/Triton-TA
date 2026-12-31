@@ -7,11 +7,15 @@ Midterm Countdown Service.
 """
 from __future__ import annotations
 from datetime import date
-from services import clock
+from services import clock, supabase_service
 from services.user_storage import course_file, read_json
 
 
 def load_syllabus(user_id: str, course_id: str) -> dict:
+    # Syllabus files are a local-only leftover: syllabus dates now go into the
+    # calendar. In Supabase mode the server keeps no files, so there's nothing to read.
+    if supabase_service.use_supabase_for(user_id):
+        return {"events": []}
     return read_json(course_file(user_id, "syllabi", course_id), {"events": []})
 
 

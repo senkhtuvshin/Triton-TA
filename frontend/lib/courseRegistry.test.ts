@@ -28,7 +28,7 @@ describe("per-account course lists", () => {
     addCourse(ALICE, loadCourses(ALICE, store), "HIUS 146", "Race, riots", store);
 
     expect(loadCourses(ALICE, store).map((c) => c.id)).toContain("hius_146");
-    expect(loadCourses(BOB, store)).toEqual(DEFAULT_COURSES);   // static defaults, not Alice's list
+    expect(loadCourses(BOB, store)).toEqual([]);   // a new account starts empty, never with Alice's list
   });
 
   it("ignores the old shared key from before lists were per-account", () => {
@@ -36,14 +36,14 @@ describe("per-account course lists", () => {
     store.setItem("ucsd_agent_courses", JSON.stringify([math18]));
     store.setItem("ucsd_agent_active_course", "math_18");
 
-    expect(loadCourses(ALICE, store)).toEqual(DEFAULT_COURSES);
+    expect(loadCourses(ALICE, store)).toEqual([]);
     expect(loadActiveCourse(ALICE, store)).toBeNull();
   });
 
   it("keeps the dev-bypass owner separate from real accounts", () => {
     const store = new MemoryStore();
     addCourse(LOCAL_DEV_OWNER, [], "MATH 18", "", store);
-    expect(loadCourses(ALICE, store)).toEqual(DEFAULT_COURSES);
+    expect(loadCourses(ALICE, store)).toEqual([]);
     expect(store.data.has(coursesKey(LOCAL_DEV_OWNER))).toBe(true);
   });
 
@@ -64,29 +64,36 @@ describe("per-account course lists", () => {
     expect(loadActiveCourse(BOB, store)).toBeNull();
   });
 
-  it("falls back to defaults when storage is unavailable or corrupt", () => {
+  it("starts empty when storage is unavailable or corrupt", () => {
     const store = new MemoryStore();
     store.setItem(coursesKey(ALICE), "{not json");
-    expect(loadCourses(ALICE, store)).toEqual(DEFAULT_COURSES);
-    expect(loadCourses(ALICE, null)).toEqual(DEFAULT_COURSES);
+    expect(loadCourses(ALICE, store)).toEqual([]);
+    expect(loadCourses(ALICE, null)).toEqual([]);
   });
 });
 
 describe("reconcileCourses", () => {
   it("backend list wins and keeps cached order for shared courses", () => {
-    const cse12 = DEFAULT_COURSES[1];
+    const cse12: Course = { id: "cse12", code: "CSE 12", name: "" };
     const result = reconcileCourses([math18, cse12], [cse12, math18, { id: "cse_21", code: "CSE 21", name: "" }]);
     expect(result.courses.map((c) => c.id)).toEqual(["math_18", "cse12", "cse_21"]);
     expect(result.toRegister).toEqual([]);
   });
 
   it("drops cached courses the backend no longer has", () => {
-    const result = reconcileCourses([math18], [DEFAULT_COURSES[0]]);
+    const result = reconcileCourses([math18], [{ id: "math20c", code: "MATH 20C", name: "" }]);
     expect(result.courses.map((c) => c.id)).toEqual(["math20c"]);
   });
 
   it("registers only the same account's cache when its backend list is empty", () => {
     const result = reconcileCourses([math18], []);
     expect(result.toRegister).toEqual([math18]);
+  });
+});
+
+describe("new accounts", () => {
+  it("start with no courses (not MATH 20C and CSE 12)", () => {
+    expect(DEFAULT_COURSES).toEqual([]);
+    expect(loadCourses(ALICE, new MemoryStore())).toEqual([]);
   });
 });

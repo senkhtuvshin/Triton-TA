@@ -115,10 +115,18 @@ def test_x_user_id_cannot_override_token(client):
 
 # ── Every API route requires a verified user ────────────────────────────────
 
+# The only API routes that work without signing in. Adding one here is a
+# deliberate decision; each has its own tests for what it does protect.
+PUBLIC_API_ROUTES = {
+    ("POST", "/api/signup"),   # you can't be signed in before you have an account (tests/test_account.py)
+    ("GET", "/api/signup"),    # only says whether sign-up is open; no data
+}
+
+
 def _api_routes():
     from main import app
     return [(m, r.path) for r in app.routes if getattr(r, "path", "").startswith("/api")
-            for m in r.methods]
+            for m in r.methods if (m, r.path) not in PUBLIC_API_ROUTES]
 
 
 @pytest.mark.parametrize("method,path", _api_routes())

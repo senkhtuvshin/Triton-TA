@@ -10,6 +10,7 @@
  */
 
 import { validateConfig } from "./auth.js";
+import { PILOT } from "./config.js";
 
 // ── DOM refs ───────────────────────────────────────────────────────────────
 
@@ -48,6 +49,7 @@ const elProjectDetails = $("project-settings");
 const elSupabaseUrl    = $("supabase-url-input");
 const elSupabaseKey    = $("supabase-key-input");
 const elSaveProjectBtn = $("save-project-btn");
+const elResetProjectBtn= $("reset-project-btn");
 const elAccountStatus  = $("account-status");
 
 // ── State ──────────────────────────────────────────────────────────────────
@@ -65,12 +67,49 @@ async function refreshAccount() {
   elSigninForm.style.display = !state.signedIn && state.configured ? "block" : "none";
   elAccountEmail.textContent = state.email || "";
   if (!state.configured) elProjectDetails.open = true;
+  await loadCourseOptions();
   updateSendButton();
+}
+
+const currentApiBase = () => elApiInput.value.trim() || PILOT.apiBase;
+
+/** Fill the course picker with the signed-in student's own Triton TA courses. */
+async function loadCourseOptions() {
+  const option = (value, label, disabled = false) => Object.assign(document.createElement("option"), { value, textContent: label, disabled });
+  if (!signedIn) {
+    elCourseInput.replaceChildren(option("", "Sign in to see your courses"));
+    return;
+  }
+  elCourseInput.replaceChildren(option("", "Loading your courses…"));
+  try {
+    const courses = await message("LIST_COURSES", { apiBase: currentApiBase() });
+    if (!courses.length) {
+      elCourseInput.replaceChildren(option("", "No courses yet: add one on the website"));
+      return;
+    }
+    const { savedCourseId } = await chrome.storage.local.get("savedCourseId");
+    elCourseInput.replaceChildren(
+      option("", "Choose a course", true),
+      ...courses.map((c) => option(c.id, c.name && c.name !== c.code ? `${c.code}: ${c.name}` : c.code)),
+    );
+    elCourseInput.value = courses.some((c) => c.id === savedCourseId) ? savedCourseId : "";
+  } catch (err) {
+    elCourseInput.replaceChildren(option("", "Couldn't load your courses"));
+    showAccountStatus("error", `${err.message} The server may be waking up; reopen this in a minute.`);
+  }
 }
 
 chrome.storage.local.get(["supabaseUrl", "supabaseAnonKey"], (res) => {
   if (res.supabaseUrl)     elSupabaseUrl.value = res.supabaseUrl;
   if (res.supabaseAnonKey) elSupabaseKey.value = res.supabaseAnonKey;
+});
+
+elResetProjectBtn.addEventListener("click", async () => {
+  await chrome.storage.local.remove(["supabaseUrl", "supabaseAnonKey", "savedApiBase"]);
+  elSupabaseUrl.value = elSupabaseKey.value = elApiInput.value = "";
+  await message("SIGN_OUT").catch(() => {});
+  showAccountStatus("ok", "Using the Triton TA pilot. Sign in with your pilot account.");
+  refreshAccount();
 });
 
 elSaveProjectBtn.addEventListener("click", async () => {
@@ -116,15 +155,15 @@ refreshAccount();
 
 // ── Restore saved settings ─────────────────────────────────────────────────
 
-chrome.storage.local.get(["savedCourseId", "savedApiBase"], (res) => {
-  if (res.savedCourseId) elCourseInput.value = res.savedCourseId;
-  if (res.savedApiBase)  elApiInput.value    = res.savedApiBase;
+chrome.storage.local.get(["savedApiBase"], (res) => {
+  if (res.savedApiBase) elApiInput.value = res.savedApiBase;
 });
 
 // Persist on change
-elCourseInput.addEventListener("change", () =>
-  chrome.storage.local.set({ savedCourseId: elCourseInput.value.trim() })
-);
+elCourseInput.addEventListener("change", () => {
+  chrome.storage.local.set({ savedCourseId: elCourseInput.value.trim() });
+  updateSendButton();
+});
 elApiInput.addEventListener("change", () =>
   chrome.storage.local.set({ savedApiBase: elApiInput.value.trim() })
 );
@@ -251,18 +290,16 @@ function updateSendButton() {
   elSendBtn.disabled = !hasCourse || !signedIn;
 }
 
-elCourseInput.addEventListener("input", updateSendButton);
 
 // ── Send to Agent ─────────────────────────────────────────────────────────
 
 elSendBtn.addEventListener("click", async () => {
   const courseId = elCourseInput.value.trim();
-  const apiBase  = elApiInput.value.trim() || "http://localhost:8000";
-
+  const apiBase  = currentApiBase();
   if (!courseId) return;
 
-  // Save settings
-  chrome.storage.local.set({ savedCourseId: courseId, savedApiBase: apiBase });
+  // Save settings (the server only if a developer typed one in)
+  chrome.storage.local.set({ savedCourseId: courseId, savedApiBase: elApiInput.value.trim() });
 
   setSending(true);
   elSendStatus.style.display = "none";

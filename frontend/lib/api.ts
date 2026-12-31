@@ -29,6 +29,37 @@ async function authHeaders(extra?: Record<string, string>): Promise<Record<strin
   return h;
 }
 
+/** The server's error message (its `detail`), or `fallback` if there isn't one. */
+async function errorText(res: Response, fallback: string): Promise<string> {
+  const body = await res.json().catch(() => null);
+  return typeof body?.detail === "string" ? body.detail : fallback;
+}
+
+// --- Accounts ---
+
+/** Whether sign-up is open, and whether it needs an invite code (the server decides). */
+export async function getSignupConfig(): Promise<{ open: boolean; invite_required: boolean }> {
+  const res = await fetch(`${API_URL}/api/signup`);
+  if (!res.ok) throw new Error(`Sign-up settings unavailable (error ${res.status}).`);
+  return res.json();
+}
+
+/** Create an account (with an invite code, if the server asks for one). The server creates it already confirmed. */
+export async function signupWithInvite(email: string, password: string, inviteCode: string): Promise<void> {
+  const res = await fetch(`${API_URL}/api/signup`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password, invite_code: inviteCode }),
+  });
+  if (!res.ok) throw new Error(await errorText(res, `Sign-up failed (error ${res.status}).`));
+}
+
+/** Delete the signed-in account and everything saved for it. */
+export async function deleteAccount(): Promise<void> {
+  const res = await fetch(`${API_URL}/api/account`, { method: "DELETE", headers: await authHeaders() });
+  if (!res.ok) throw new Error(await errorText(res, `Your account couldn't be deleted (error ${res.status}).`));
+}
+
 // --- Chat (SSE streaming) ---
 
 export function streamChat(
@@ -55,7 +86,7 @@ export function streamChat(
         }),
       });
 
-      if (!res.ok) throw new Error(`API error ${res.status}`);
+      if (!res.ok) throw new Error(await errorText(res, `API error ${res.status}`));
       if (!res.body) throw new Error("No response body");
 
       const reader = res.body.getReader();

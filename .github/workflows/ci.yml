@@ -25,11 +25,6 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements*.txt
 
-      # sentence-transformers pulls in torch. The default Linux wheel bundles
-      # CUDA (several GB); the CPU build is all the tests need.
-      - name: Install CPU-only torch
-        run: pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cpu
-
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 
@@ -38,6 +33,32 @@ jobs:
       # Live tests in tests/integration skip themselves (no test-project secrets here).
       - name: Run tests
         run: pytest
+
+  server-image:
+    name: Server image builds and starts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image the host will run
+        run: docker build -t triton-ta-backend backend
+
+      # The embedding model must be inside the image: with networking off it
+      # still has to work, so a server waking up never downloads it again.
+      - name: Embedding model is built in
+        run: >
+          docker run --rm --network none triton-ta-backend
+          python -c "from services.embedding_service import embed_texts; assert len(embed_texts(['x'])[0]) == 384; print('model OK')"
+
+      - name: Server starts in production mode and answers /health
+        run: |
+          docker run -d --name api -p 10000:10000 -e APP_ENV=production -e LLM_PROVIDER=anthropic triton-ta-backend
+          for i in $(seq 1 30); do
+            if curl -fs localhost:10000/health; then echo; docker stats --no-stream api; exit 0; fi
+            sleep 1
+          done
+          docker logs api
+          exit 1
 
   frontend:
     name: Frontend type check, lint, unit tests and build

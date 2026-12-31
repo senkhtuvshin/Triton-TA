@@ -48,15 +48,32 @@ def check_storage_config() -> None:
         return
     if not url:
         raise SupabaseConfigError("SUPABASE_SERVICE_KEY is set but SUPABASE_URL is not.")
+    if _is_public_key(key):
+        raise SupabaseConfigError(
+            "SUPABASE_SERVICE_KEY is the project's publishable (anon) key. The backend needs the "
+            "secret key (Project Settings → API Keys → Secret keys, starts with sb_secret_)."
+        )
     try:
         from supabase import create_client
         create_client(url, key)
     except Exception as exc:
-        hint = ""
-        if key.startswith("sb_secret_"):
-            hint = (" The installed supabase-py client only accepts JWT-format keys; use the project's "
-                    "legacy service_role key (API Keys → Legacy API keys) or upgrade supabase-py.")
-        raise SupabaseConfigError(f"Supabase storage is configured but unusable: {exc}.{hint}") from None
+        raise SupabaseConfigError(f"Supabase storage is configured but unusable: {exc}.") from None
+
+
+def _is_public_key(key: str) -> bool:
+    """True for keys meant for browsers: new-style publishable keys, or a legacy JWT with role "anon"."""
+    if key.startswith("sb_publishable_"):
+        return True
+    if key.count(".") == 2:                       # legacy JWT-format key: read its role claim
+        import base64
+        import json
+        try:
+            payload = key.split(".")[1]
+            claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+            return claims.get("role") == "anon"
+        except Exception:
+            return False
+    return False
 
 
 def is_configured() -> bool:
@@ -320,4 +337,207 @@ def delete_documents(user_id: str, course_id: str, file_name: str | None = None)
         q.execute()
         return True
     except Exception:
+        return False
+
+
+def use_supabase_for(user_id: str) -> bool:
+    """use_supabase() for code that only has the user id (the dev-bypass user always uses local files)."""
+    from types import SimpleNamespace
+    from services.auth import DEV_USER_ID
+    # Goes through use_supabase() so there is exactly one rule for where data lives
+    return use_supabase(SimpleNamespace(id=user_id, is_dev_bypass=user_id == DEV_USER_ID))
+
+
+# ── Courses ──────────────────────────────────────────────────────────────────
+
+def list_courses(user_id: str) -> list[dict] | None:
+    """This user's course list in display order, or None if the query failed."""
+    c = _client()
+    if not c:
+        return None
+    try:
+        res = (c.table("courses").select("course_id, course_code, course_name, position")
+               .eq("user_id", user_id).order("position").execute())
+        return [{"id": r["course_id"], "code": r["course_code"], "name": r.get("course_name") or ""}
+                for r in res.data]
+    except Exception:
+        log.exception("Loading the course list failed")
+        return None
+
+
+def save_courses(user_id: str, courses: list[dict]) -> bool:
+    """
+    Make this user's course list exactly `courses`, in that order. Upserts first
+    and deletes leftovers last, so a failure part-way never loses a course.
+    """
+    c = _client()
+    if not c:
+        return False
+    try:
+        rows = [
+            {"user_id": user_id, "course_id": co["id"], "course_code": co["code"],
+             "course_name": co.get("name", ""), "position": i}
+            for i, co in enumerate(courses)
+        ]
+        if rows:
+            c.table("courses").upsert(rows, on_conflict="user_id,course_id").execute()
+        keep = {co["id"] for co in courses}
+        existing = c.table("courses").select("course_id").eq("user_id", user_id).execute().data
+        for r in existing:
+            if r["course_id"] not in keep:
+                c.table("courses").delete().eq("user_id", user_id).eq("course_id", r["course_id"]).execute()
+        return True
+    except Exception:
+        log.exception("Saving the course list failed")
+        return False
+
+
+# ── Searchable notes (pgvector) ──────────────────────────────────────────────
+
+CHUNK_INSERT_BATCH = 100
+
+
+def replace_chunks(user_id: str, course_id: str, source_file: str, rows: list[dict]) -> bool:
+    """Replace every passage of one uploaded file with `rows` (each has id, text, chunk_index, embedding...)."""
+    c = _client()
+    if not c:
+        return False
+    try:
+        (c.table("document_chunks").delete().eq("user_id", user_id).eq("course_id", course_id)
+         .eq("source_file", source_file).execute())
+        for i in range(0, len(rows), CHUNK_INSERT_BATCH):
+            c.table("document_chunks").insert(rows[i:i + CHUNK_INSERT_BATCH]).execute()
+        return True
+    except Exception:
+        log.exception("Saving note passages failed")
+        return False
+
+
+def match_chunks(user_id: str, course_id: str, embedding: list[float], count: int) -> list[dict] | None:
+    """The user's passages for a course closest to `embedding`, best first; None if the search failed."""
+    c = _client()
+    if not c:
+        return None
+    try:
+        res = c.rpc("match_document_chunks", {
+            "p_user_id": user_id, "p_course_id": course_id, "p_query": embedding, "p_count": count,
+        }).execute()
+        return res.data or []
+    except Exception:
+        log.exception("Searching notes failed")
+        return None
+
+
+def get_chunks(user_id: str, course_id: str, source_file: str | None = None) -> list[dict]:
+    """The user's passages for a course (optionally one file): text, source_file, chunk_index."""
+    c = _client()
+    if not c:
+        return []
+    try:
+        q = (c.table("document_chunks").select("text, source_file, chunk_index")
+             .eq("user_id", user_id).eq("course_id", course_id))
+        if source_file is not None:
+            q = q.eq("source_file", source_file)
+        return q.execute().data
+    except Exception:
+        log.exception("Loading note passages failed")
+        return []
+
+
+def delete_chunks(user_id: str, course_id: str) -> bool:
+    """Delete every passage this user has for a course. Returns True if any were deleted."""
+    c = _client()
+    if not c:
+        return False
+    res = c.table("document_chunks").delete().eq("user_id", user_id).eq("course_id", course_id).execute()
+    return bool(res.data)
+
+
+# ── Usage events (no content: who, what kind, when) ──────────────────────────
+
+def add_event(user_id: str, kind: str, amount: int, created_at: str) -> bool:
+    c = _client()
+    if not c:
+        return False
+    try:
+        c.table("usage_events").insert(
+            {"user_id": user_id, "kind": kind, "amount": amount, "created_at": created_at}
+        ).execute()
+        return True
+    except Exception:
+        log.exception("Recording a usage event failed")
+        return False
+
+
+def count_events(kind: str, since: str, user_id: str | None = None) -> int | None:
+    """How many `kind` events since `since` (ISO time), for one user or everyone. None if the query failed."""
+    c = _client()
+    if not c:
+        return None
+    try:
+        q = c.table("usage_events").select("id", count="exact").eq("kind", kind).gte("created_at", since)
+        if user_id is not None:
+            q = q.eq("user_id", user_id)
+        res = q.limit(1).execute()
+        return res.count or 0
+    except Exception:
+        log.exception("Counting usage events failed")
+        return None
+
+
+# ── Accounts (Supabase Auth admin API, service key) ──────────────────────────
+
+class SignupError(RuntimeError):
+    """A sign-up the student can fix (email taken, password too weak, bad email)."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def create_login(email: str, password: str) -> str:
+    """
+    Create an already-confirmed login and return its user id. Confirming here is
+    what lets sign-up work without Supabase sending an email (its built-in email
+    only reaches the project's own team). Raises SignupError for problems the
+    student can fix, RuntimeError for anything else.
+    """
+    c = _client()
+    if not c:
+        raise RuntimeError("Supabase isn't configured.")
+    from supabase_auth.errors import AuthApiError
+    try:
+        res = c.auth.admin.create_user({"email": email, "password": password, "email_confirm": True})
+        return res.user.id
+    except AuthApiError as exc:
+        code = getattr(exc, "code", None) or ""
+        if code in ("email_exists", "user_already_exists", "weak_password", "email_address_invalid"):
+            raise SignupError(code) from None
+        log.error("Creating a login failed: %s", code or type(exc).__name__)
+        raise RuntimeError("Creating the account failed.") from None
+
+
+# Every table with a user_id column. Deleting an account clears all of them.
+USER_TABLES = ("assignments", "homework_errors", "documents_registry", "document_chunks", "courses")
+
+
+def delete_account(user_id: str) -> bool:
+    """
+    Delete everything this user saved, keep their usage counts under a random id
+    that can't be linked back to them, then delete the login itself. Data goes
+    first and the login last, so a failure part-way can be retried while signed in.
+    Returns False if any step failed.
+    """
+    import uuid as _uuid
+    c = _client()
+    if not c:
+        return False
+    try:
+        for table in USER_TABLES:
+            c.table(table).delete().eq("user_id", user_id).execute()
+        c.table("usage_events").update({"user_id": f"deleted-{_uuid.uuid4()}"}).eq("user_id", user_id).execute()
+        c.auth.admin.delete_user(user_id)
+        return True
+    except Exception:
+        log.exception("Deleting an account failed")
         return False

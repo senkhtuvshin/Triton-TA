@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 load_dotenv(os.getenv("TRITON_ENV_FILE") or None)
 logging.basicConfig(level=logging.INFO)
 
-from routers import chat, documents, syllabus, homework, trends, calendar, courses
+from routers import account, chat, documents, syllabus, homework, trends, calendar, courses
 from services.auth import check_auth_config
 from services.supabase_service import check_storage_config
 
@@ -25,10 +26,15 @@ app = FastAPI(title="Triton TA API", version="1.0.0")
 _default_origins = "http://localhost:3000,http://localhost:3001"
 cors_origins = os.getenv("CORS_ORIGINS", _default_origins).split(",")
 
+# The Triton TA Chrome extension. Set EXTENSION_ID (from the Chrome Web Store
+# listing) in production so only our extension is allowed, not any extension.
+_extension_id = os.getenv("EXTENSION_ID", "").strip()
+extension_origin = rf"chrome-extension://{re.escape(_extension_id)}" if _extension_id else r"chrome-extension://.*"
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
-    allow_origin_regex=r"chrome-extension://.*",  # the Triton TA Chrome extension
+    allow_origin_regex=extension_origin,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -41,6 +47,7 @@ app.include_router(homework.router,  prefix="/api")
 app.include_router(trends.router,    prefix="/api")
 app.include_router(calendar.router,  prefix="/api")
 app.include_router(courses.router,   prefix="/api")
+app.include_router(account.router,   prefix="/api")
 
 
 @app.get("/health")

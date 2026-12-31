@@ -41,13 +41,6 @@
       <button id="signin-btn" class="btn btn-primary mt8" type="submit">Sign in</button>
     </form>
 
-    <details id="project-settings" class="mt8">
-      <summary class="section-label">Supabase project (setup)</summary>
-      <input id="supabase-url-input" type="url" placeholder="https://your-project.supabase.co" class="input input-sm mt4" />
-      <input id="supabase-key-input" type="text" placeholder="Publishable (anon) key, never the secret key" class="input input-sm mt4" spellcheck="false" />
-      <button id="save-project-btn" class="btn btn-sm mt4" type="button">Save project</button>
-    </details>
-
     <div id="account-status" class="status-msg" style="display:none;"></div>
   </div>
 
@@ -85,12 +78,26 @@
   <!-- Where to send it -->
   <div class="section">
     <label class="section-label" for="course-input">Send to course</label>
-    <input id="course-input" type="text" placeholder="hius_146" class="input" />
-    <div class="row mt8">
-      <label class="field-label" for="api-input" style="margin:0;">Server</label>
-      <input id="api-input" type="text" placeholder="http://localhost:8000" class="input input-sm" />
-    </div>
+    <select id="course-input" class="input">
+      <option value="">Sign in to see your courses</option>
+    </select>
+    <p class="muted mt4">Not listed? Add the course on the Triton TA website first.</p>
   </div>
+
+  <!-- Only needed when running Triton TA yourself; students never open this -->
+  <details id="project-settings" class="section">
+    <summary class="section-label">Developer settings</summary>
+    <p class="muted mt4">Leave these empty to use the Triton TA pilot.</p>
+    <label class="field-label mt4" for="api-input">Server</label>
+    <input id="api-input" type="text" placeholder="https://triton-ta-api.onrender.com" class="input input-sm" />
+    <label class="field-label mt4" for="supabase-url-input">Supabase project</label>
+    <input id="supabase-url-input" type="url" placeholder="https://your-project.supabase.co" class="input input-sm" />
+    <input id="supabase-key-input" type="text" placeholder="Publishable (anon) key, never the secret key" class="input input-sm mt4" spellcheck="false" />
+    <div class="row mt4">
+      <button id="save-project-btn" class="btn btn-sm" type="button">Save</button>
+      <button id="reset-project-btn" class="btn btn-sm" type="button">Use the pilot</button>
+    </div>
+  </details>
 
   <!-- Actions -->
   <div id="action-section" class="section" style="display:none;">
