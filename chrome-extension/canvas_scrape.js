@@ -22,6 +22,19 @@
     return m ? m[1] : null;
   }
 
+  /**
+   * True only if saved page text came from the page open now (same site and
+   * path). Stops old text from another course being sent under this one.
+   */
+  function isSamePage(savedUrl, currentUrl) {
+    try {
+      const a = new URL(savedUrl), b = new URL(currentUrl);
+      return a.origin === b.origin && a.pathname.replace(/\/$/, "") === b.pathname.replace(/\/$/, "");
+    } catch {
+      return false;
+    }
+  }
+
   /** Canvas may prefix JSON with "while(1);" to stop JSON hijacking. */
   function parseCanvasJson(text) {
     return JSON.parse(String(text).replace(/^\s*while\(1\);/, ""));
@@ -99,6 +112,6 @@
 
   globalThis.TritonCanvas = {
     assignmentsPageCourseId, parseCanvasJson, nextPageUrl, toImportItems,
-    fetchCanvasAssignments, withoutNested,
+    fetchCanvasAssignments, withoutNested, isSamePage,
   };
 })();

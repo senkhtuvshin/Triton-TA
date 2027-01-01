@@ -96,3 +96,14 @@ test("overlapping page containers are captured once (outermost kept)", () => {
   // selector order as in content.js: rows first, then containers
   assert.deepEqual(C.withoutNested([row1, row2, row1, other, main, list]).map((e) => e.name), ["sidebar", "main"]);
 });
+
+test("saved page text is only reused on the same page", () => {
+  const cse55 = "https://canvas.ucsd.edu/courses/70001/pages/syllabus";
+  assert.equal(C.isSamePage(cse55, cse55), true);
+  assert.equal(C.isSamePage(cse55 + "/", cse55 + "?module_item_id=5"), true);
+  // Old text from another course (e.g. last quarter's) must not be sent here
+  assert.equal(C.isSamePage("https://canvas.ucsd.edu/courses/60001/pages/syllabus", cse55), false);
+  assert.equal(C.isSamePage("https://evil.example/courses/70001/pages/syllabus", cse55), false);
+  assert.equal(C.isSamePage(undefined, cse55), false);
+  assert.equal(C.isSamePage(cse55, undefined), false);
+});

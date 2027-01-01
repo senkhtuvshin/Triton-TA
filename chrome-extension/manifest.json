@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Triton TA for Canvas",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Send your Canvas assignments and their exact due times to your Triton TA calendar, signed in with your own account.",
   "icons": {
     "16": "icons/icon16.png",
