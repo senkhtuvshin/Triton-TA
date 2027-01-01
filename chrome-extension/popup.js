@@ -202,9 +202,16 @@ chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => {
   chrome.tabs.sendMessage(tab.id, { type: "SCRAPE_NOW" }, (res) => {
     if (chrome.runtime.lastError || !res) {
       // Fall back to last stored scrape
+      // Fall back to the saved scrape only if it is from THIS page. Saved text
+      // from another page (e.g. last quarter's course) must never be sent.
       chrome.storage.local.get(["lastScrape"], (stored) => {
-        if (stored.lastScrape) displayScrape(stored.lastScrape);
-        // If nothing in storage either, leave "Ready to Sync" — button stays visible.
+        const saved = stored.lastScrape;
+        if (saved && globalThis.TritonCanvas.isSamePage(saved.pageUrl, tab.url)) {
+          displayScrape(saved);
+        } else {
+          setScrapeStatus("Reload this page first");
+          showStatus("error", "Couldn't read this page. Reload the Canvas page, then reopen this popup.");
+        }
       });
       return;
     }
@@ -304,6 +311,14 @@ elSendBtn.addEventListener("click", async () => {
   setSending(true);
   elSendStatus.style.display = "none";
   elResultSection.style.display = "none";
+
+  // ── Never send text captured on a different page ───────────────────
+  const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (scrapeData && !globalThis.TritonCanvas.isSamePage(scrapeData.pageUrl, activeTab?.url)) {
+    showStatus("error", "That text is from a different page. Reload this Canvas page, then reopen this popup.");
+    setSending(false);
+    return;
+  }
 
   // ── Canvas Assignments page: structured import, never page text ─────
   if (canvasAssignmentsPage(scrapeData)) {

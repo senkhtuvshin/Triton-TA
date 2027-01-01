@@ -263,7 +263,22 @@ _MONTH_MAP = {
     "dec": 12, "december": 12,
 }
 
-_DEFAULT_YEAR = 2026
+def _year_for(month: int, day: int) -> int:
+    """
+    Year for a date written without one ("Jan 12", "4/24"): the year that puts
+    it closest to today. On Jan 1, 2027, "Jan 12" is 2027 and "Nov 3" is 2026.
+    (It used to be fixed at 2026, so a Winter 2027 syllabus landed a year early.)
+    """
+    from datetime import date as _date
+    from services import clock
+    today = clock.today()
+    candidates = []
+    for y in (today.year - 1, today.year, today.year + 1):
+        try:
+            candidates.append((abs((_date(y, month, day) - today).days), y))
+        except ValueError:          # Feb 29 in a non-leap year, or not a real date
+            continue
+    return min(candidates)[1] if candidates else today.year
 
 # Keywords that mark a line as high-priority for extraction
 _EXAM_KEYWORDS = ("midterm", "final", "exam", "test", "quiz")
@@ -332,9 +347,10 @@ def _clean_text(text: str) -> str:
 def _normalise_date(raw: str) -> str:
     """
     Convert any common date representation to ISO-8601 YYYY-MM-DD.
-    Assumes year = 2026 when the year is absent.
+    When the year is absent, uses the one closest to today (_year_for).
 
     Handles:
+      (examples as seen during 2026)
       • 4/24           →  2026-04-24
       • 4/24/26        →  2026-04-24
       • April 24       →  2026-04-24
@@ -369,7 +385,7 @@ def _normalise_date(raw: str) -> str:
     if m:
         month, day = int(m.group(1)), int(m.group(2))
         yr = m.group(3)
-        year = (int(yr) + 2000 if yr and int(yr) < 100 else int(yr)) if yr else _DEFAULT_YEAR
+        year = (int(yr) + 2000 if yr and int(yr) < 100 else int(yr)) if yr else _year_for(month, day)
         try:
             return _date(year, month, day).isoformat()
         except ValueError:
@@ -384,7 +400,7 @@ def _normalise_date(raw: str) -> str:
         mo = _MONTH_MAP.get(m.group(1).lower())
         if mo:
             try:
-                return _date(int(m.group(3) or _DEFAULT_YEAR), mo, int(m.group(2))).isoformat()
+                return _date(int(m.group(3) or _year_for(mo, int(m.group(2)))), mo, int(m.group(2))).isoformat()
             except ValueError:
                 return "TBD"
 
@@ -397,7 +413,7 @@ def _normalise_date(raw: str) -> str:
         mo = _MONTH_MAP.get(m.group(2).lower())
         if mo:
             try:
-                return _date(int(m.group(3) or _DEFAULT_YEAR), mo, int(m.group(1))).isoformat()
+                return _date(int(m.group(3) or _year_for(mo, int(m.group(1)))), mo, int(m.group(1))).isoformat()
             except ValueError:
                 return "TBD"
 
@@ -637,7 +653,7 @@ def _extract_calendar_window(text: str, course_id: str) -> list[dict]:
     Universal Ingestor — extract structured academic events from ANY text.
 
     Improvements vs. v1:
-      • _normalise_date() converts M/D, Month Day, etc. → ISO-8601 (year=2026 default)
+      • _normalise_date() converts M/D, Month Day, etc. → ISO-8601 (missing year = the one closest to today)
       • High-priority lines (Midterm / Final / Exam) are surfaced separately in
         the prompt so the LLM cannot ignore them
       • Events with an unresolvable date are returned as is_draft=True instead
@@ -669,9 +685,12 @@ def _extract_calendar_window(text: str, course_id: str) -> list[dict]:
             + "\n"
         )
 
+    from services import clock
+    today = clock.today()
     prompt = f"""You are extracting ALL academic deadlines and events from a course document for {course_label}.
 
-CURRENT ACADEMIC YEAR: 2026. Every date without an explicit year is in 2026. Do NOT use 2025.
+TODAY IS {today.isoformat()} ({today.strftime("%A")}). A date written without a year is the one
+closest to today: e.g. on 2027-01-01, "Jan 12" means 2027-01-12 and "Nov 3" means 2026-11-03.
 {priority_block}
 FULL DOCUMENT TEXT:
 {truncated}
@@ -680,10 +699,10 @@ RULES (follow every one strictly):
 1. Extract every entry with a concrete action: "due", "submit by", "exam on", "quiz on", etc.
 2. Bare topic mentions with no action ("we cover integration March 5") are NOT deadlines — skip.
 3. Weight = percentage of final grade if stated (e.g. "worth 20%" → 20). Use 0 if not stated.
-4. DATES — output in YYYY-MM-DD. Year is always 2026 unless the text says otherwise.
+4. DATES — output in YYYY-MM-DD. If the text gives no year, use the year closest to today (see above).
    Accept any of these input formats and convert them:
-     M/D        (4/24   → 2026-04-24)
-     Month Day  (April 24 → 2026-04-24)
+     M/D        (4/24)
+     Month Day  (April 24)
      ISO        (2026-04-24 → pass through unchanged)
    Use "TBD" ONLY if absolutely no date information exists at all.
 5. MULTIPLE DATES IN ONE SENTENCE: A single sentence may contain multiple dates.
@@ -697,7 +716,7 @@ RULES (follow every one strictly):
      ADJUST the numeric date until it matches — do not keep a wrong date just because it
      matches the number in the text.
    - Example: "Friday April 24" → if April 24 is not a Friday, use the nearest Friday
-     (April 24 2026 IS a Friday — output 2026-04-24 | Fri).
+     (e.g. April 24 2026 is a Friday, so "Friday April 24" in 2026 → 2026-04-24 | Fri).
    - Use "NONE" if no weekday name appears in the source text.
 7. NEVER omit a Midterm, Final, or Exam line. If date is truly unknown, emit it with TBD.
 8. ONLY output events that are explicitly written in the document above. Never invent
